@@ -7,11 +7,17 @@
 # proposed or lands, so a vulnerable version is found in the pull request that
 # brings it in and not on the first of the next month.
 #
+# An advisory is published on any day, so this also runs every Monday. It
+# audits master and the lock of the newest version tag, which is what people
+# have installed, and which the monthly build only looks at on the first.
+#
 # An advisory that does not apply is listed, with its reason, in
 # .github/audit-ignore.
 name: Audit
 
 on:
+  schedule:
+    - cron: '17 5 * * 1'
   push:
     branches: [master]
     paths:
@@ -33,14 +39,35 @@ permissions:
 
 jobs:
   audit:
-    name: cargo audit
+    name: cargo audit (${{ matrix.which }})
     runs-on: ubuntu-latest
     # Includes compiling cargo-audit, which is most of it.
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # A change to the files above concerns master only; the tag's lock is
+      # audited on the schedule. The matrix is built here because a job's
+      # `if` cannot read the matrix it belongs to.
+      matrix:
+        which: ${{ github.event_name == 'schedule' && fromJSON('["master", "newest tag"]') || fromJSON('["master"]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # The script and the ignore list stay those of this checkout; only the
+      # lock is taken from the tag.
+      - name: Take the newest version tag's lock
+        if: matrix.which == 'newest tag'
+        run: |
+          tag=$(git tag -l | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          if [ -z "$tag" ]; then
+            echo "::error::No version tag exists, so there is no release to audit."
+            exit 1
+          fi
+          echo "auditing the lock of $tag"
+          git show "$tag:Cargo.lock" > Cargo.lock
 
       - name: Audit
         run: .github/scripts/audit.sh
