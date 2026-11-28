@@ -16,6 +16,9 @@ reads, so a program can pass it back as it stands:
 
 |    csvdt: '--lines' widened to whole records, taking lines 3-7
 
+Blank and comment lines between records taken from one range
+are taken with them, so the range is named once.
+
 A selection that takes no record at all, only comment or blank
 lines, or lines past the end, writes nothing and says so.
 

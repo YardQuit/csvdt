@@ -2006,6 +2006,34 @@ fn a_record_is_taken_by_any_of_its_lines() {
     assert_eq!(walk.summary().as_deref(), Some("'--lines' widened to whole records, taking lines 3-4,9-12"));
 }
 
+/// Records taken from one selected range are one range of lines taken,
+/// across the blank and comment lines between them, so a selection of many
+/// records says one range however many there are.
+#[test]
+fn records_taken_from_one_range_are_one_range_of_lines() {
+    let summary = |records: u64| {
+        let selection = LineSelection::parse(&format!("2-{}", 2 * records)).unwrap();
+        let mut walk = SelectionWalk::new(&selection);
+        for record in 1..records {
+            assert!(walk.takes(2 * record, 2 * record));
+        }
+        assert!(walk.takes(2 * records, 2 * records + 1));
+        walk.summary().unwrap()
+    };
+    assert_eq!(summary(3), "'--lines' widened to whole records, taking lines 2-7");
+    assert_eq!(summary(1000), "'--lines' widened to whole records, taking lines 2-2001");
+    let selection = LineSelection::parse("2,4-6").unwrap();
+    let mut walk = SelectionWalk::new(&selection);
+    assert!(walk.takes(1, 2) && walk.takes(5, 7));
+    assert_eq!(walk.summary().as_deref(), Some("'--lines' widened to whole records, taking lines 1-2,5-7"),
+               "line 3 was not selected, and 4 is not in a record taken");
+    // Lines between two records in another range than the second's.
+    let selection = LineSelection::parse("4,8-10,12-17").unwrap();
+    let mut walk = SelectionWalk::new(&selection);
+    assert!(walk.takes(4, 4) && walk.takes(8, 8) && walk.takes(11, 15));
+    assert_eq!(walk.summary().as_deref(), Some("'--lines' widened to whole records, taking lines 4,8-15"));
+}
+
 /// Nothing is said of a selection taken as named, and a selection that
 /// took nothing says so.
 #[test]

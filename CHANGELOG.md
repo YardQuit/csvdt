@@ -11,6 +11,9 @@
 - Memory no longer grows with blank lines, comment lines or the lines of
   one quoted field: the line count keeps only what the record being read
   needs. Ten million blank lines took 160 MB.
+- The `--lines` note of the lines taken names one range for each range
+  selected, across the blank and comment lines between its records,
+  where it listed every record and kept a range in memory for each.
 
 ## 1.2.0
 

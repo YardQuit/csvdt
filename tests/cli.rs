@@ -9451,6 +9451,16 @@ fn lines_selecting_only_comment_and_blank_lines_takes_no_record() {
     assert!(err.contains("found record with 1 fields"), "{err}");
 }
 
+/// Blank and comment lines between the records taken from one range are
+/// within the lines taken, so the note names that range once.
+#[test]
+fn lines_widened_names_one_range_across_blank_lines_between_records() {
+    let input = "a,b\n1,2\n\n3,4\n# c\n\"5\nx\",6\n";
+    let (out, err) = run_lines(&["-H", "--comment", "#", "--lines", "2-6"], input, 0);
+    assert_eq!(out, "1,2\n3,4\n\"5\nx\",6\n");
+    assert_eq!(err, "csvdt: '--lines' widened to whole records, taking lines 2-7\n");
+}
+
 /// A quoted field whose lines look like comments or blanks is still data,
 /// and selecting one of those lines takes the record.
 #[test]

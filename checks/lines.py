@@ -95,14 +95,17 @@ def generate(rng, dialect):
     return "".join(parts), spans, line - 1, line_ending
 
 
-def ranges(lines):
-    """LINES, a sorted set of numbers, joined into '--lines' ranges."""
+def taken_ranges(spans, named):
+    """The lines taken, as '--lines' ranges, for records on SPANS, in input
+    order, under a selection naming the set NAMED. Two records are joined
+    when they touch, or when every line between them is named: those lines
+    can only be blank or comment lines, which the help counts as taken."""
     joined = []
-    for line in sorted(lines):
-        if joined and joined[-1][1] + 1 >= line:
-            joined[-1][1] = max(joined[-1][1], line)
+    for first, last in spans:
+        if joined and all(line in named for line in range(joined[-1][1] + 1, first)):
+            joined[-1][1] = max(joined[-1][1], last)
         else:
-            joined.append([line, line])
+            joined.append([first, last])
     return joined
 
 
@@ -200,8 +203,7 @@ def main():
                 want = ([out[0]] if written_header else []) + rows
                 want_log = [data_logged[index - offset][1] for index in touched
                             if index >= offset and data_logged[index - offset]]
-                taken = ranges({line for index in touched
-                                for line in range(spans[index][0], spans[index][1] + 1)})
+                taken = taken_ranges([spans[index] for index in touched], named)
                 widened = any(not all(line in named for line in range(spans[index][0], spans[index][1] + 1))
                               for index in touched)
                 if not touched:

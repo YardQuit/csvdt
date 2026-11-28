@@ -31,6 +31,14 @@ impl LineSelection {
         Ok(LineSelection { ranges: joined })
     }
 
+    /// Whether every line from FROM up to UNTIL, not including UNTIL, is
+    /// selected, which an empty run of lines is. Ranges never meet, so a run
+    /// is selected only when one range holds all of it.
+    fn covers(&self, from: u64, until: u64) -> bool {
+        let holding = self.ranges.partition_point(|&(_, last)| last < from);
+        until <= from || self.ranges.get(holding).is_some_and(|&(first, last)| first <= from && until - 1 <= last)
+    }
+
     /// The last line selected, past which nothing more can be taken.
     pub(crate) fn last_line(&self) -> u64 {
         self.ranges.last().map_or(0, |&(_, last)| last)
@@ -108,7 +116,10 @@ pub(crate) struct SelectionWalk<'a> {
     selection: &'a LineSelection,
     /// The first range not yet wholly behind the records read so far.
     next: usize,
-    /// The lines of the records taken, joined into ranges as they come.
+    /// The lines of the records taken, joined into ranges as they come. Two
+    /// records are joined when the lines between them are all selected,
+    /// since those can only be blank or comment lines, so there is one range
+    /// for each range selected, however many records it holds.
     taken: Vec<(u64, u64)>,
     /// Whether a record taken has a line the selection did not name.
     widened: bool,
@@ -133,7 +144,7 @@ impl<'a> SelectionWalk<'a> {
         }
         self.widened |= first < from || last > to;
         match self.taken.last_mut() {
-            Some(previous) if first <= previous.1 + 1 => previous.1 = previous.1.max(last),
+            Some(previous) if self.selection.covers(previous.1 + 1, first) => previous.1 = previous.1.max(last),
             _ => self.taken.push((first, last)),
         }
         true
