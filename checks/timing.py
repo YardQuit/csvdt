@@ -43,6 +43,9 @@ SLOWEST = 3.0
 # Below this the numbers are scheduler noise rather than measurement, and a
 # ratio taken from them says nothing. Reported rather than passed silently.
 FLOOR_SECONDS = 0.02
+# A run quicker than this is measured again, up to MORE_REPS runs.
+QUICK_SECONDS = 0.1
+MORE_REPS = 9
 
 
 def plain_field(directory, mb):
@@ -62,9 +65,16 @@ def rows_file(directory, mb):
 
 
 def seconds(args, path, reps=3):
-    """The quickest of REPS runs, which is the one least disturbed."""
+    """The quickest of REPS runs, which is the one least disturbed.
+
+    A run that takes under QUICK_SECONDS is repeated up to MORE_REPS times in
+    all: a pause of a few milliseconds is a large share of it, and the
+    quickest of more runs is the one that missed the pause.
+    """
     best = None
-    for _ in range(reps):
+    runs = 0
+    while runs < reps or (runs < MORE_REPS and best < QUICK_SECONDS):
+        runs += 1
         start = time.perf_counter()
         with open(os.devnull, "wb") as sink:
             done = harness.run(args + [path], stdout=sink, timeout=600)
