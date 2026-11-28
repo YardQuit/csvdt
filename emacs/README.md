@@ -65,6 +65,9 @@ If `csvdt` isn't on `exec-path`, set `csvdt-executable` to its path. The
 shell's rule applies: a name carrying a directory part (absolute, or relative
 like `"./target/release/csvdt"`) means that file, resolved against
 `default-directory` and never searched for on `exec-path`; only a bare name is.
+`csvdt-executable`, `csvdt-output-mode` and `csvdt-default-arguments` are
+risky local variables: when a CSV file sets one in its local variables
+block, Emacs asks first, since the file could name a program to run.
 
 Or install it as a package, which is what the `;;;###autoload` cookies in it
 are for; the commands are then there without `require`:

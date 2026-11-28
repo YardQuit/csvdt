@@ -668,6 +668,12 @@ on printing ALL PASS and exiting 0, with nothing anywhere saying that
                   (and (member "--lines" (csvdt-options)) t)
                   t)
 
+;; A file's local variables may not set what program csvdt runs, or how.
+(dolist (symbol '(csvdt-executable csvdt-output-mode csvdt-default-arguments))
+  (test-csvdt-check (format "%s is a risky local variable" symbol)
+                    (and (get symbol 'risky-local-variable) t)
+                    t))
+
 ;; The settings that fed the package's own CSV scanner stay until 2.0, since
 ;; settings are public, and say they are obsolete and since when.
 (dolist (symbol '(csvdt-header-options

@@ -138,6 +138,11 @@ A mode that is not available leaves the buffer in Fundamental mode."
   :type 'function
   :group 'csvdt)
 
+;; A file's local variables must not choose the program that is run, how its
+;; output is shown or what it is run with, so Emacs asks before taking them.
+(dolist (symbol '(csvdt-executable csvdt-output-mode csvdt-default-arguments))
+  (put symbol 'risky-local-variable t))
+
 (defconst csvdt--option-list-format 1
   "Version of csvdt's `--list-options' format this file knows how to read.
 csvdt prints it on the first line.  Output in another version is declined,
