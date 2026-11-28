@@ -10,7 +10,11 @@ hour to produce is still correct output.
 
 The bound is one-sided and wide on purpose. Anything up to 3.0x per doubling
 passes, which allows for cache, allocator and a loaded machine, and still
-fails loudly on the 4x a quadratic writer would show. A doubling that costs
+fails loudly on the 4x a quadratic writer would show. It is held over the
+whole curve, the largest size against the smallest, rather than one doubling
+at a time: the smallest runs take a tenth of a second or less, and one of them
+caught by the scheduler made a single doubling read 3.8x on a machine that
+was busy, where the curve as a whole grew by less than 2x a doubling. A doubling that costs
 less than twice is not a regression and is never a finding: the way to get a
 low ratio is for the smaller run to have been too quick to measure, and
 failing a release because a machine was fast is the fault this file exists to
@@ -31,7 +35,7 @@ is worth printing beside the others rather than held to a band.
 Fixtures go to disk rather than being piped in, so what is timed is csvdt
 reading a file rather than this process writing one.
 """
-import os, sys, tempfile, time
+import math, os, sys, tempfile, time
 
 import harness
 
@@ -87,7 +91,7 @@ def seconds(args, path, reps=3):
 
 
 def curve(label, make, directory, sizes, findings):
-    """Time each size and hold every doubling to the band."""
+    """Time each size and hold the curve, smallest to largest, to the band."""
     measured = []
     for mb in sizes:
         path = make(directory, mb)
@@ -99,12 +103,12 @@ def curve(label, make, directory, sizes, findings):
         print(f"      too quick to measure below {FLOOR_SECONDS}s; "
               "no ratio taken")
         return
-    for (small, before), (large, after) in zip(measured, measured[1:]):
-        ratio = after / before
-        if ratio > SLOWEST:
-            findings.append(
-                (f"{label} {small}MB -> {large}MB cost {ratio:.2f}x, "
-                 f"over {SLOWEST}x: {before:.2f}s -> {after:.2f}s"))
+    (small, before), (large, after) = measured[0], measured[-1]
+    per_doubling = (after / before) ** (1 / math.log2(large / small))
+    if per_doubling > SLOWEST:
+        findings.append(
+            (f"{label} {small}MB -> {large}MB cost {per_doubling:.2f}x a "
+             f"doubling, over {SLOWEST}x: {before:.2f}s -> {after:.2f}s"))
 
 
 def main():
@@ -130,7 +134,7 @@ def main():
         for entry in findings:
             print("  ", entry)
         return 1
-    print("timing: every doubling cost about twice the last")
+    print("timing: each curve cost about twice for every doubling")
     return 0
 
 
