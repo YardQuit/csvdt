@@ -1751,7 +1751,12 @@ static COUNTING: CountingAllocator = CountingAllocator;
 
 /// The allocations process_stream makes over ROWS rows of twelve fields.
 fn allocations_over(rows: usize, args: &ArgumentFlags) -> u64 {
-    let input = "1,2,3,4,5,6,7,8,9,10,11,12\n".repeat(rows);
+    allocations_over_rows("1,2,3,4,5,6,7,8,9,10,11,12\n", rows, args)
+}
+
+/// The allocations process_stream makes over ROWS copies of ROW.
+fn allocations_over_rows(row: &str, rows: usize, args: &ArgumentFlags) -> u64 {
+    let input = row.repeat(rows);
     let (counted, lines) = count_lines(input.as_bytes(), None);
     let reader = configure_reader(args).from_reader(counted);
     let mut writer = csv::Writer::from_writer(std::io::sink());
@@ -1793,6 +1798,20 @@ fn one_more_row_passed_over_costs_a_fixed_few_allocations() {
         let per_row = (allocations_over(4000, &args) - allocations_over(2000, &args)) / 2000;
         assert!(per_row <= 2, "{action:?}: {per_row} allocations per row passed over");
     }
+}
+
+/// A row '--lines' passes over under '-d' with one column is read for its
+/// timestamp and nothing more: no duration is written out for it.
+#[test]
+fn a_row_passed_over_under_duration_allocates_nothing() {
+    let args = ArgumentFlags {
+        lines: Some(LineSelection::parse("1000000").unwrap()),
+        action: Action::Duration { second: None },
+        ..default_args()
+    };
+    let row = "2024-01-01T00:00:00.5Z,x\n";
+    let more = allocations_over_rows(row, 4000, &args) - allocations_over_rows(row, 2000, &args);
+    assert!(more < 20, "{more} allocations for 2000 more rows passed over");
 }
 // ---- reading and writing as the input arrives ----------------------------
 

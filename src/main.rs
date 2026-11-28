@@ -536,7 +536,11 @@ fn pass_over(
     if !matches!(args.action, Action::Duration { second: None }) {
         return Ok(previous);
     }
-    Ok(plan_row_edit(record, args, previous).map_or(previous, |(_, stamp)| stamp))
+    // What a full run would measure the next row from, without the duration
+    // it would write for this one. A record too short for the column, or
+    // whose timestamp does not parse, leaves PREVIOUS as it was, as there.
+    let stamp = record.get(args.selected_column).and_then(|field| timestamp::parse_rfc3339_lenient(field).ok());
+    Ok(stamp.or(previous))
 }
 
 /// Measures RECORD against the width a filling mode works to, pads it out to
