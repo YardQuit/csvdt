@@ -11,8 +11,8 @@ use crate::cli::*;
 /// it, which is before any blank lines and comment lines it skipped on the
 /// way, so its line number points at the first of those instead of at the
 /// record. Counting here, as the bytes pass, gives the line an editor jumps
-/// to. A line is counted at each '\n', as the reader counts them, so a CRLF
-/// file counts the same as an LF one.
+/// to. A line ends at a '\n', at a CRLF and at a '\r' on its own, as an
+/// editor counts them, so a CRLF file counts the same as an LF one.
 #[derive(Debug)]
 pub(crate) struct LineStarts {
     /// The offset of each line start still kept, with the line's first byte,
@@ -24,6 +24,9 @@ pub(crate) struct LineStarts {
     offset: u64,
     /// Whether the next byte to pass starts a line.
     at_line_start: bool,
+    /// Whether the last byte passed was a '\r', which ends a line, unless the
+    /// byte after it is a '\n' that ends the same one.
+    after_cr: bool,
 }
 
 impl Default for LineStarts {
@@ -33,6 +36,7 @@ impl Default for LineStarts {
             first_line: 1,
             offset: 0,
             at_line_start: true,
+            after_cr: false,
         }
     }
 }
@@ -127,18 +131,31 @@ impl<R: std::io::Read> std::io::Read for CountLines<R> {
         let bytes = &buffer[..count];
         let mut lines = self.lines.0.borrow_mut();
         let mut at = 0;
+        if lines.after_cr && count > 0 {
+            lines.after_cr = false;
+            lines.at_line_start = true;
+            at = usize::from(bytes[0] == b'\n');
+        }
         while at < bytes.len() {
             if lines.at_line_start {
                 let offset = lines.offset + at as u64;
                 lines.starts.push((offset, bytes[at]));
                 lines.at_line_start = false;
             }
-            match find_newline(&bytes[at..]) {
-                Some(found) => {
-                    at += found + 1;
+            let Some(found) = find_line_end(&bytes[at..]) else { break };
+            at += found + 1;
+            if bytes[at - 1] == b'\n' {
+                lines.at_line_start = true;
+                continue;
+            }
+            match bytes.get(at) {
+                Some(&byte) => {
+                    at += usize::from(byte == b'\n');
                     lines.at_line_start = true;
                 },
-                None => break,
+                // Whether the line ended here or ends at a '\n' still to
+                // come is for the next read to say.
+                None => lines.after_cr = true,
             }
         }
         // The CSV reader passes over a byte-order mark at the very start, so
@@ -156,24 +173,26 @@ impl<R: std::io::Read> std::io::Read for CountLines<R> {
 /// its input.
 const BYTE_ORDER_MARK: &[u8] = b"\xef\xbb\xbf";
 
-/// Where the first '\n' in BYTES is. Eight bytes are tested at a time, since
-/// every byte of the input passes through here and a line is about a hundred
-/// of them: a byte-by-byte loop cost a third of a plain run.
-pub(crate) fn find_newline(bytes: &[u8]) -> Option<usize> {
+/// Where the first '\n' or '\r' in BYTES is. Eight bytes are tested at a
+/// time, since every byte of the input passes through here and a line is
+/// about a hundred of them: a byte-by-byte loop cost a third of a plain run.
+pub(crate) fn find_line_end(bytes: &[u8]) -> Option<usize> {
     const ONES: u64 = u64::from_ne_bytes([0x01; 8]);
     const HIGHS: u64 = u64::from_ne_bytes([0x80; 8]);
     const NEWLINES: u64 = u64::from_ne_bytes([b'\n'; 8]);
+    const RETURNS: u64 = u64::from_ne_bytes([b'\r'; 8]);
     let (chunks, _) = bytes.as_chunks::<8>();
     let mut passed = 0;
     for chunk in chunks {
-        let word = u64::from_ne_bytes(*chunk) ^ NEWLINES;
-        // Non-zero exactly when some byte of the word was a newline.
-        if word.wrapping_sub(ONES) & !word & HIGHS != 0 {
+        let word = u64::from_ne_bytes(*chunk);
+        let (newlines, returns) = (word ^ NEWLINES, word ^ RETURNS);
+        // Non-zero exactly when some byte of the word was a '\n' or a '\r'.
+        if (newlines.wrapping_sub(ONES) & !newlines | returns.wrapping_sub(ONES) & !returns) & HIGHS != 0 {
             break;
         }
         passed += 8;
     }
-    bytes[passed..].iter().position(|&byte| byte == b'\n').map(|found| passed + found)
+    bytes[passed..].iter().position(|&byte| byte == b'\n' || byte == b'\r').map(|found| passed + found)
 }
 
 /// How much of the input to look at when deciding whether it is UTF-16.

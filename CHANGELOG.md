@@ -5,6 +5,9 @@
 - A comment or blank line straight after a byte-order mark is skipped as
   line 1, so `--lines`, the fill log and messages give the next record
   line 2.
+- A carriage return on its own ends a line, as it ends a record, so
+  `--lines`, the fill log and messages number the lines of a file with
+  classic Mac line endings as an editor does. CRLF is still one line end.
 
 ## 1.2.0
 

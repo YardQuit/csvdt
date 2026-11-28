@@ -9490,6 +9490,24 @@ fn lines_counts_crlf_lines_as_lf_ones() {
     assert_eq!(err, "csvdt: '--lines' widened to whole records, taking lines 4-5\n");
 }
 
+/// A lone CR ends a line as it ends a record, as an editor counts it, in
+/// '--lines', the fill log and the out-of-bound message alike.
+#[test]
+fn lines_counts_a_lone_cr_as_a_line_end() {
+    let input = "a,b\r1,2\r\r3,4\r\n5,6\r";
+    let (out, err) = run_lines(&["--lines", "4-5"], input, 0);
+    assert_eq!(out, "3,4\n5,6\n");
+    assert_eq!(err, "");
+    let (out, err) = run_lines(&["--lines", "3"], input, 0);
+    assert_eq!(out, "");
+    assert!(err.contains("took no record"), "{err}");
+    let (_, err) = run_lines(&["-f=fix", "--fill-log", "-"], "a,b\r1\r\r2\r", 0);
+    assert!(err.starts_with("line,record,fields,width,delta,status\n2,1,1,2,-1,padded\n4,2,1,2,-1,padded\n"),
+            "{err}");
+    let (_, err) = run_lines(&["-f", "-u2"], "a,b,c\r\r1\r", 1);
+    assert!(err.contains("record 1 (line: 3) has 1 field(s)"), "{err}");
+}
+
 /// Each malformed value is refused before the input is read, with status
 /// 100, naming the option and quoting what was given.
 #[test]

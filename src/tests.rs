@@ -1845,20 +1845,43 @@ fn rows_reach_a_terminal_one_at_a_time() {
 
 // ---- counting lines ----------------------------------------------------------
 
-/// The newline search finds the first newline wherever it falls against the
-/// eight-byte steps it takes, and nothing where there is none.
+/// The line-end search finds the first '\n' or '\r' wherever it falls
+/// against the eight-byte steps it takes, and nothing where there is none.
 #[test]
-fn find_newline_finds_the_first_newline_anywhere() {
-    for length in 0..40 {
-        let mut bytes = vec![b'x'; length];
-        assert_eq!(find_newline(&bytes), None, "length {length}");
-        for at in 0..length {
-            bytes[at] = b'\n';
-            assert_eq!(find_newline(&bytes), Some(at), "length {length}, at {at}");
-            bytes[at] = 0x8a;
-            assert_eq!(find_newline(&bytes), None, "a byte one bit from a newline, length {length}");
-            bytes[at] = b'x';
+fn find_line_end_finds_the_first_line_end_anywhere() {
+    for end in *b"\n\r" {
+        for length in 0..40 {
+            let mut bytes = vec![b'x'; length];
+            assert_eq!(find_line_end(&bytes), None, "length {length}");
+            for at in 0..length {
+                bytes[at] = end;
+                assert_eq!(find_line_end(&bytes), Some(at), "length {length}, at {at}");
+                bytes[at] = end | 0x80;
+                assert_eq!(find_line_end(&bytes), None, "a byte one bit from a line end, length {length}");
+                bytes[at] = b'x';
+            }
         }
+    }
+}
+
+/// The lines counted in BYTES read in pieces of SIZE: the line each byte
+/// is on, from 1.
+fn lines_counted(bytes: &[u8], size: usize) -> Vec<u64> {
+    use std::io::Read;
+    let (mut counter, lines) = count_lines(bytes);
+    let mut buffer = vec![0; size];
+    while counter.read(&mut buffer).unwrap() > 0 {}
+    (0..bytes.len() as u64).map(|at| lines.line_holding(at)).collect()
+}
+
+/// A line ends at '\n', at CRLF and at a lone '\r', however the reads fall
+/// across them.
+#[test]
+fn a_lone_carriage_return_ends_a_line_and_crlf_ends_one() {
+    let bytes = b"a\rb\r\nc\nd\r\re\r";
+    let expected = [1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 6, 6];
+    for size in 1..=bytes.len() {
+        assert_eq!(lines_counted(bytes, size), expected, "read {size} bytes at a time");
     }
 }
 

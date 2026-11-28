@@ -1,6 +1,7 @@
 Converts only the records on the lines named (e.g. --lines 12-40
 or --lines 3-5,9,20-22). Lines are the physical lines of the
-input, counted from 1, as an editor and the fill log count them.
+input, counted from 1, as an editor and the fill log count them:
+a line ends at a newline, a CRLF or a carriage return alone.
 A part is one line or a range of them, first line first; parts
 may overlap and come in any order. Anything else is refused
 before the input is read.
