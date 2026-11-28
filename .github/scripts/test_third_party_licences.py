@@ -143,6 +143,35 @@ class TextTest(unittest.TestCase):
             crate["license_file"] = "terms.txt"
             self.assertIn("--- terms.txt ---", licences.render([crate]))
 
+    def test_a_license_file_outside_the_crate_is_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "secret.txt"), "w") as handle:
+                handle.write("not for publishing\n")
+            crate = package(root, "a")
+            crate["license_file"] = "../secret.txt"
+            with self.assertRaisesRegex(ValueError, "outside the crate"):
+                licences.render([crate])
+
+    def test_a_license_file_linked_to_outside_is_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "secret.txt"), "w") as handle:
+                handle.write("not for publishing\n")
+            crate = package(root, "a")
+            os.symlink(os.path.join(root, "secret.txt"),
+                       os.path.join(root, "a", "terms.txt"))
+            crate["license_file"] = "terms.txt"
+            with self.assertRaisesRegex(ValueError, "outside the crate"):
+                licences.render([crate])
+
+    def test_a_license_file_in_a_subdirectory_is_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            crate = package(root, "a")
+            os.mkdir(os.path.join(root, "a", "legal"))
+            with open(os.path.join(root, "a", "legal", "terms.txt"), "w") as h:
+                h.write(MIT)
+            crate["license_file"] = "legal/terms.txt"
+            self.assertIn("--- legal/terms.txt ---", licences.render([crate]))
+
     def test_the_crates_are_listed_in_the_order_given(self):
         with tempfile.TemporaryDirectory() as root:
             both = [package(root, "a"), package(root, "b")]
