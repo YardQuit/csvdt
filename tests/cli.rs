@@ -2573,12 +2573,15 @@ fn the_help_files_fit_the_column_the_manual_page_leaves_them() {
     /// constant the next reader may raise; this is the reasoning as an assert.
     const MAN_OPTION_INDENT: usize = 14;
     const TERMINAL: usize = 80;
-    assert!(
-        LIMIT + MAN_OPTION_INDENT <= TERMINAL,
-        "{LIMIT} columns under man's {MAN_OPTION_INDENT}-column indent for an \
-         option's help is {}, past the {TERMINAL} a page is written for",
-        LIMIT + MAN_OPTION_INDENT,
-    );
+    // Asked when the test is compiled, where the message cannot format the
+    // numbers, so it names the constants instead.
+    const {
+        assert!(
+            LIMIT + MAN_OPTION_INDENT <= TERMINAL,
+            "LIMIT columns under man's MAN_OPTION_INDENT-column indent for an \
+             option's help is past the TERMINAL columns a page is written for",
+        )
+    };
     let help = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/help");
 
     let mut over = Vec::new();
