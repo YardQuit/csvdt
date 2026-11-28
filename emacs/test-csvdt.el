@@ -41,7 +41,7 @@
 (defvar test-csvdt-ran 0
   "How many checks were reached.")
 
-(defconst test-csvdt-expected 298
+(defconst test-csvdt-expected 304
   "How many checks this file makes.
 Raise it with the count.  A run reporting fewer has not passed, whatever
 the ones it did reach said.
@@ -2860,6 +2860,17 @@ on printing ALL PASS and exiting 0, with nothing anywhere saying that
                           "^;;;###autoload\n(defun csvdt--" nil t)
                          t))
                   nil)
+
+;; A run's input is a copy of the buffer in a temporary file; leaving Emacs
+;; while the run is going removes it.  The exit hook is called, not Emacs.
+(with-temp-buffer
+  (insert test-csvdt-headed)
+  (let ((job (csvdt--start (current-buffer) '("--help") nil nil)))
+    (test-csvdt-check "a run's input file exists while the run is going"
+                      (file-exists-p (csvdt--job-input job)) t)
+    (run-hooks 'kill-emacs-hook)
+    (test-csvdt-check "the exit hook removes the input of a live run"
+                      (file-exists-p (csvdt--job-input job)) nil)))
 
 (message "\n%s"
          (cond

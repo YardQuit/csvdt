@@ -627,6 +627,12 @@ second run started meanwhile replaces the first, whose result is dropped. Only
 placing the records of a selection, which reads the buffer once, happens before
 the command returns: 0.1 to 0.4 s on a 25 MB file, whatever the selection.
 
+The file csvdt reads is private to you (mode 0600) and lives in Emacs's
+temporary directory (`temporary-file-directory`). It is removed when the run
+ends, and also when Emacs exits with a run still going, which is stopped.
+Only a crash, or a kill of Emacs itself, can leave one behind; it is named
+`csvdt-input` followed by random characters and is safe to delete.
+
 If the buffer is edited while its text is still being written, the run is
 stopped with "The buffer changed while csvdt was reading it", since what was
 written no longer matches what you see. Once csvdt has started the buffer may
@@ -689,7 +695,7 @@ on Linux, macOS and Windows.
 
 `run-tests.sh` byte-compiles `csvdt.el` treating **any warning as a failure**,
 then runs the checks listed below under `emacs -Q --batch`. It ends with
-`ALL PASS (300 checks)`, and that count is the number worth trusting, since one
+`ALL PASS (304 checks)`, and that count is the number worth trusting, since one
 written down here goes stale the first time a check is added.
 
 The count is checked, not just printed. A run reaching fewer checks than the

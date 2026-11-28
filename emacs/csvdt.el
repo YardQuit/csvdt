@@ -1018,6 +1018,22 @@ A run still going is stopped and its result dropped."
     (run-at-time 0 nil #'csvdt--write job)
     job))
 
+(defun csvdt--clean-up-at-exit ()
+  "Stop the run in progress and delete its input file.
+Meant for `kill-emacs-hook': the input is a private copy of the buffer in
+`temporary-file-directory', and nothing else would remove it once Emacs is
+gone.  Does nothing when no run is in progress."
+  (let ((job csvdt--current-job))
+    (when (and job (not (csvdt--job-done job)))
+      (setf (csvdt--job-abort job) "Emacs is exiting"
+            (csvdt--job-superseded job) t
+            (csvdt--job-done job) t)
+      (when (process-live-p (csvdt--job-process job))
+        (delete-process (csvdt--job-process job)))
+      (ignore-errors (delete-file (csvdt--job-input job))))))
+
+(add-hook 'kill-emacs-hook #'csvdt--clean-up-at-exit)
+
 (defun csvdt--fail (job message)
   "Record MESSAGE as why JOB failed, and say so."
   (setf (csvdt--job-error job) message)
