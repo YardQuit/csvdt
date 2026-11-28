@@ -915,6 +915,16 @@ on printing ALL PASS and exiting 0, with nothing anywhere saying that
                        (csvdt--run (list (cons beg (point-max))) '("-H" "-p")))
                       "csvdt --lines 4 -H -p: 2 lines")))
 
+;; One output line is "1 line", not "1 lines".
+(with-temp-buffer
+  (insert "2026-07-25T12:00:00+02:00\n2026-07-26T12:00:00+02:00\n")
+  (let ((beg (progn (goto-char (point-min)) (forward-line 1) (point)))
+        (end (progn (forward-line 1) (point))))
+    (test-csvdt-check "a summary of one output line says line, not lines"
+                      (current-message-of
+                       (csvdt--run (list (cons beg end)) '("-u0")))
+                      "csvdt --lines 2 -u0: 1 line")))
+
 (with-temp-buffer
   ;; Two banked lines inside one record that spans several, which do not
   ;; touch.  The record goes out once, not once per line.

@@ -848,6 +848,10 @@ quote it finds open."
             (at-start 'start)
             (at-end 'end)))))
 
+(defun csvdt--lines-phrase (n)
+  "Return N with \"line\" or \"lines\" after it, as the count says."
+  (format "%d line%s" n (if (= n 1) "" "s")))
+
 (defun csvdt--cut-note (cut)
   "How to say that the narrowing left CUT half-reachable.
 CUT is the value `csvdt--narrowing-cut' returns."
@@ -1084,10 +1088,11 @@ naming the lines it took."
      (t
       (let ((out (csvdt--fill-output result)))
         (display-buffer out)
-        (message "csvdt %s: %d lines%s%s%s%s%s"
+        (message "csvdt %s: %s%s%s%s%s%s"
                  (string-join (csvdt--job-args job) " ")
-                 (with-current-buffer out
-                   (count-lines (point-min) (point-max)))
+                 (csvdt--lines-phrase
+                  (with-current-buffer out
+                    (count-lines (point-min) (point-max))))
                  (if (cdr ranges)
                      (format " from %d stretches" (length ranges))
                    "")
@@ -1247,15 +1252,15 @@ spans lines, and the run's summary names the lines it took."
             (let ((lines (apply #'+ (mapcar (lambda (r)
                                               (count-lines (car r) (cdr r)))
                                             rs))))
-              (format "%d line%s in %d stretch%s"
-                      lines (if (= lines 1) "" "s")
+              (format "%s in %d stretch%s"
+                      (csvdt--lines-phrase lines)
                       (length rs) (if (= (length rs) 1) "" "es"))))))
     (message
      "csvdt would run over %s.  Banked: %s.  Region: %s.%s"
      (if ranges
          (funcall describe ranges)
-       (format "the whole buffer, %d lines"
-               (count-lines (point-min) (point-max))))
+       (format "the whole buffer, %s"
+               (csvdt--lines-phrase (count-lines (point-min) (point-max)))))
      (cond ((null csvdt-banked-lines-function)
             "nothing, `csvdt-banked-lines-function' is unset")
            ((not (functionp csvdt-banked-lines-function))
