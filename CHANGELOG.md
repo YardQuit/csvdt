@@ -35,6 +35,22 @@
   lines alone says it took no record, and a header over several lines no
   longer makes the note say the selection was widened.
 
+### Emacs
+
+- The run summary and `csvdt-describe-run` say "1 line", not "1 lines".
+- `csvdt-executable`, `csvdt-output-mode` and `csvdt-default-arguments`
+  are risky local variables, so Emacs asks before a file's local
+  variables set them, and does not offer to trust them for good.
+
+### Building
+
+- The README credits the projects csvdt is built on and checked against.
+- The lock of the newest release is audited every week, as well as
+  master's.
+- The monthly zone data rebuild refuses a `jiff-tzdb` release that adds
+  a package or a dependency, and the licence collection refuses a
+  licence file outside its crate's directory.
+
 ## 1.2.0
 
 `--lines RANGES` converts only the records on the lines named, for example
