@@ -14,6 +14,9 @@
 - The `--lines` note of the lines taken names one range for each range
   selected, across the blank and comment lines between its records,
   where it listed every record and kept a range in memory for each.
+- `TZ=:` means UTC for `-l`, as an empty `TZ` does, where it was
+  refused, and a refusal quotes `TZ` as it was set rather than without
+  its leading colons. Only one leading colon is taken off.
 - The header is not a record taken by `--lines`: a selection of header
   lines alone says it took no record, and a header over several lines no
   longer makes the note say the selection was widened.

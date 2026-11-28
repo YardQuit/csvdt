@@ -2447,9 +2447,11 @@ fn the_bundled_zone_database_is_the_release_the_changelog_names() {
 #[test]
 fn local_handles_the_tz_variables_edge_cases() {
     // An empty TZ means UTC (POSIX), and a leading ':' is POSIX's
-    // implementation-defined form that has to be stripped before lookup.
+    // implementation-defined form that has to be stripped before lookup,
+    // so a ':' alone is empty too.
     for (tz, expected) in [
         ("", "2026-07-25T12:00:00+00:00"),
+        (":", "2026-07-25T12:00:00+00:00"),
         ("UTC", "2026-07-25T12:00:00+00:00"),
         (":America/Chicago", "2026-07-25T07:00:00-05:00"),
         ("America/Chicago", "2026-07-25T07:00:00-05:00"),
@@ -2461,6 +2463,16 @@ fn local_handles_the_tz_variables_edge_cases() {
             .assert()
             .success()
             .stdout(format!("to_local\n{}\n", expected));
+    }
+    // Only one ':' is POSIX's; a refusal quotes TZ as it was set.
+    for tz in ["::America/Chicago", ":Europe/Nowhere"] {
+        csvdt()
+            .args(["-H", "-l0"])
+            .env("TZ", tz)
+            .write_stdin("ts\n2026-07-25T12:00:00Z\n")
+            .assert()
+            .code(100)
+            .stderr(predicate::str::starts_with(format!("csvdt: TZ is set to '{tz}', which is not a zone")));
     }
 }
 

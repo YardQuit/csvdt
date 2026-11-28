@@ -52,17 +52,20 @@ pub(crate) fn bundled_zone(name: &str) -> Option<TimeZone> {
 /// sign of it.
 pub(crate) fn local_timezone() -> Result<TimeZone, Box<dyn Error>> {
     match std::env::var("TZ") {
-        // POSIX: an empty TZ means UTC.
-        Ok(value) if value.is_empty() => Ok(TimeZone::UTC),
         // A leading ':' is POSIX's implementation-defined form, e.g.
-        // ":America/Chicago", stripped before the zone is looked up.
-        Ok(value) => zone_from_tz(value.trim_start_matches(':')),
+        // ":America/Chicago", stripped before the zone is looked up. Empty,
+        // with or without the ':', TZ means UTC, as glibc reads it.
+        Ok(value) => match value.strip_prefix(':').unwrap_or(&value) {
+            "" => Ok(TimeZone::UTC),
+            name => zone_from_tz(name, &value),
+        },
         Err(_) => system_zone(),
     }
 }
 
-/// The zone a TZ value NAME stands for, with its leading ':' already gone.
-pub(crate) fn zone_from_tz(name: &str) -> Result<TimeZone, Box<dyn Error>> {
+/// The zone a TZ value stands for: NAME, which is the value SET with its
+/// leading ':' gone. A refusal quotes what was set.
+pub(crate) fn zone_from_tz(name: &str, set: &str) -> Result<TimeZone, Box<dyn Error>> {
     let refusal = |message: String| -> Box<dyn Error> {
         Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, message))
     };
@@ -110,7 +113,7 @@ pub(crate) fn zone_from_tz(name: &str) -> Result<TimeZone, Box<dyn Error>> {
         "TZ is set to '{}', which is not a zone in the IANA database built \
          into this binary (tzdata {}). '--local' would otherwise have reported \
          UTC as though it were that zone. Check the spelling, or use a newer \
-         build if the zone is newer than this one", name, jiff_tzdb::VERSION)))
+         build if the zone is newer than this one", set, jiff_tzdb::VERSION)))
 }
 
 /// The zone the platform is configured for, when TZ is unset.
