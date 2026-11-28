@@ -203,12 +203,15 @@ def main():
                 want = ([out[0]] if written_header else []) + rows
                 want_log = [data_logged[index - offset][1] for index in touched
                             if index >= offset and data_logged[index - offset]]
-                taken = taken_ranges([spans[index] for index in touched], named)
+                # The header is never a record taken, so the note leaves it out.
+                records = [index for index in touched if index >= offset]
+                taken = taken_ranges([spans[index] for index in records], named)
                 widened = any(not all(line in named for line in range(spans[index][0], spans[index][1] + 1))
-                              for index in touched)
-                if not touched:
+                              for index in records)
+                if not records:
                     want_note = ("csvdt: '--lines' took no record: the lines selected hold only "
-                                 "comment or blank lines, or lie past the end of the input")
+                                 + ("the header, " if header else "")
+                                 + "comment or blank lines, or lie past the end of the input")
                 elif widened:
                     want_note = f"csvdt: '--lines' widened to whole records, taking lines {spelled(taken)}"
                 else:

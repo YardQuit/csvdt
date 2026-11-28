@@ -1947,7 +1947,7 @@ fn line_starts_kept_do_not_grow_with_the_lines_passed() {
 /// The ranges a '--lines' value comes to, written back the way it reads them.
 fn selected(value: &str) -> String {
     let selection = LineSelection::parse(value).expect("a valid selection");
-    let mut walk = SelectionWalk::new(&selection);
+    let mut walk = SelectionWalk::new(&selection, false);
     let mut lines = Vec::new();
     for line in 1..=selection.last_line() {
         if walk.takes(line, line) {
@@ -1994,7 +1994,7 @@ fn a_selection_that_is_not_one_is_refused_naming_what_was_given() {
 #[test]
 fn a_record_is_taken_by_any_of_its_lines() {
     let selection = LineSelection::parse("4,9-10").unwrap();
-    let mut walk = SelectionWalk::new(&selection);
+    let mut walk = SelectionWalk::new(&selection, false);
     assert!(!walk.takes(1, 3));
     assert!(walk.takes(3, 4), "the record's last line is selected");
     assert!(!walk.takes(5, 8));
@@ -2013,7 +2013,7 @@ fn a_record_is_taken_by_any_of_its_lines() {
 fn records_taken_from_one_range_are_one_range_of_lines() {
     let summary = |records: u64| {
         let selection = LineSelection::parse(&format!("2-{}", 2 * records)).unwrap();
-        let mut walk = SelectionWalk::new(&selection);
+        let mut walk = SelectionWalk::new(&selection, false);
         for record in 1..records {
             assert!(walk.takes(2 * record, 2 * record));
         }
@@ -2023,13 +2023,13 @@ fn records_taken_from_one_range_are_one_range_of_lines() {
     assert_eq!(summary(3), "'--lines' widened to whole records, taking lines 2-7");
     assert_eq!(summary(1000), "'--lines' widened to whole records, taking lines 2-2001");
     let selection = LineSelection::parse("2,4-6").unwrap();
-    let mut walk = SelectionWalk::new(&selection);
+    let mut walk = SelectionWalk::new(&selection, false);
     assert!(walk.takes(1, 2) && walk.takes(5, 7));
     assert_eq!(walk.summary().as_deref(), Some("'--lines' widened to whole records, taking lines 1-2,5-7"),
                "line 3 was not selected, and 4 is not in a record taken");
     // Lines between two records in another range than the second's.
     let selection = LineSelection::parse("4,8-10,12-17").unwrap();
-    let mut walk = SelectionWalk::new(&selection);
+    let mut walk = SelectionWalk::new(&selection, false);
     assert!(walk.takes(4, 4) && walk.takes(8, 8) && walk.takes(11, 15));
     assert_eq!(walk.summary().as_deref(), Some("'--lines' widened to whole records, taking lines 4,8-15"));
 }
@@ -2039,7 +2039,7 @@ fn records_taken_from_one_range_are_one_range_of_lines() {
 #[test]
 fn a_selection_is_reported_only_when_it_is_not_what_was_named() {
     let selection = LineSelection::parse("2-3").unwrap();
-    let mut walk = SelectionWalk::new(&selection);
+    let mut walk = SelectionWalk::new(&selection, false);
     assert!(walk.summary().unwrap().contains("took no record"));
     assert!(walk.takes(2, 2) && walk.takes(3, 3));
     assert_eq!(walk.summary(), None);

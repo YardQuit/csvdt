@@ -9423,6 +9423,22 @@ fn lines_writes_the_header_once_whether_or_not_it_is_selected() {
     assert_eq!(out, "id,ts\n");
 }
 
+/// The header is not a record taken: selecting only its lines takes no
+/// record and says so, and a header over two lines widens nothing.
+#[test]
+fn lines_does_not_count_the_header_as_a_record_taken() {
+    let (out, err) = run_lines(&["-H", "--lines", "1"], LINES_INPUT, 0);
+    assert_eq!(out, "");
+    assert!(err.starts_with("csvdt: '--lines' took no record: the lines selected hold only the header,"), "{err}");
+    let input = "\"i\nd\",ts\n1,2\n";
+    let (out, err) = run_lines(&["-H", "-p", "--lines", "2"], input, 0);
+    assert_eq!(out, "\"i\nd\",ts\n");
+    assert!(err.contains("took no record"), "{err}");
+    let (out, err) = run_lines(&["-H", "-p", "--lines", "2-3"], input, 0);
+    assert_eq!(out, "\"i\nd\",ts\n1,2\n");
+    assert_eq!(err, "", "the header's first line was not selected, and is not a record widened to");
+}
+
 /// Selecting any line of a record that runs over several takes all of it,
 /// and says so once, in a form a program reads back as a '--lines' value.
 #[test]
@@ -9443,9 +9459,13 @@ fn lines_selecting_only_comment_and_blank_lines_takes_no_record() {
     for lines in ["5", "7", "5,7", "100"] {
         let (out, err) = run_lines(&["-H", "-p", "--comment", "#", "--lines", lines], LINES_INPUT, 0);
         assert_eq!(out, "id,ts\n", "--lines {lines}");
-        assert_eq!(err, "csvdt: '--lines' took no record: the lines selected hold only comment or \
-                         blank lines, or lie past the end of the input\n");
+        assert_eq!(err, "csvdt: '--lines' took no record: the lines selected hold only the header, \
+                         comment or blank lines, or lie past the end of the input\n");
     }
+    // Without a header there is none to name.
+    let (_, err) = run_lines(&["--comment", "#", "--lines", "5"], LINES_INPUT, 0);
+    assert_eq!(err, "csvdt: '--lines' took no record: the lines selected hold only comment or \
+                     blank lines, or lie past the end of the input\n");
     // Without --comment the line is a record, of the wrong width.
     let (_, err) = run_lines(&["-H", "-p", "--lines", "5"], LINES_INPUT, 1);
     assert!(err.contains("found record with 1 fields"), "{err}");

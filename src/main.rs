@@ -363,7 +363,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
     // the first record sets it: the header when there is one, otherwise the
     // first data row. Widest mode brings its width in from the counting pass.
     let mut fill_width: Option<usize> = scanned_width;
-    let mut walk = args.lines.as_ref().map(SelectionWalk::new);
+    let mut walk = args.lines.as_ref().map(|selection| SelectionWalk::new(selection, args.has_headers));
     // Whether the selection has been read past, so nothing is left to take.
     let mut done = false;
 
@@ -372,13 +372,11 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
         // that is nothing but blank lines, which the CSV reader skips,
         // arrives here as a header of no fields.
         let mut headers = reader.headers()?.clone();
-        // Written whether or not the selection takes it, as a full run
-        // writes it, and asked about only for what the run reports.
-        if let Some(walk) = walk.as_mut() {
-            let (first, last) = lines.span_of(headers.position(), reader.position());
-            if !headers.is_empty() {
-                walk.takes(first, last);
-            }
+        // Written whether or not it was selected, as a full run writes it.
+        // It is not a record taken, so the selection is asked only whether
+        // anything is left to take after it.
+        if let Some(walk) = walk.as_ref() {
+            let (_, last) = lines.span_of(headers.position(), reader.position());
             done = walk.is_done_after(last);
         }
 

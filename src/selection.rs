@@ -123,12 +123,16 @@ pub(crate) struct SelectionWalk<'a> {
     taken: Vec<(u64, u64)>,
     /// Whether a record taken has a line the selection did not name.
     widened: bool,
+    /// Whether the input's first record is a header, which is never taken.
+    with_header: bool,
 }
 
 impl<'a> SelectionWalk<'a> {
-    /// Starts a walk through SELECTION from the top of the input.
-    pub(crate) fn new(selection: &'a LineSelection) -> Self {
-        SelectionWalk { selection, next: 0, taken: Vec::new(), widened: false }
+    /// Starts a walk through SELECTION from the top of the input, which
+    /// begins with a header WITH_HEADER says. The header is not offered to
+    /// the walk: it is written or not as in a full run.
+    pub(crate) fn new(selection: &'a LineSelection, with_header: bool) -> Self {
+        SelectionWalk { selection, next: 0, taken: Vec::new(), widened: false, with_header }
     }
 
     /// Whether the record on lines FIRST to LAST, the next one in the input,
@@ -162,8 +166,9 @@ impl<'a> SelectionWalk<'a> {
     /// Said on stderr at the end of the run.
     pub(crate) fn summary(&self) -> Option<String> {
         if self.taken.is_empty() {
-            Some("'--lines' took no record: the lines selected hold only comment or \
-                  blank lines, or lie past the end of the input".to_string())
+            let header = if self.with_header { "the header, " } else { "" };
+            Some(format!("'--lines' took no record: the lines selected hold only {header}comment or \
+                          blank lines, or lie past the end of the input"))
         } else if self.widened {
             Some(format!("'--lines' widened to whole records, taking lines {}", render_ranges(&self.taken)))
         } else {
