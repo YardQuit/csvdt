@@ -19,6 +19,11 @@ passes over on its way to the next record, blank lines, comment lines and
 the lines inside one quoted field, are counted so a record can be given its
 line, and the count must not keep anything for each of them.
 
+A large field is measured on the first line as well as the second. The CSV
+reader keeps the first record as the header it may be asked for, and kept
+two copies of it, so a field there cost three times what one anywhere else
+did, until the run gave it a header of its own.
+
 Fixtures are written to disk rather than held here and piped in. Measuring a
 child's peak by fork and wait4 while the parent holds the fixture in memory
 reports the parent's pages, inherited across the fork: that read 99 MiB for
@@ -69,7 +74,12 @@ def rows_file(directory, n):
                            row * (n % block))
 
 
-def field_file(directory, mb):
+def field_file(directory, mb, first=False):
+    """A file holding one field of MB megabytes, on the second line, or on
+    the first where FIRST is set, where a header would be."""
+    if first:
+        return harness.written(directory, f"first-field-{mb}.csv", b'"',
+                               *[b"z" * MIB] * mb, b'",b\n1,2\n')
     return harness.written(directory, f"field-{mb}.csv", b'a,b\n"',
                            *[b"z" * MIB] * mb, b'",1\n')
 
@@ -110,16 +120,21 @@ def main():
         # 2. One enormous field costs about twice its own size. Measured at
         # two sizes so the baseline falls out of the difference rather than
         # having to be guessed at.
-        eight = peak_kib(["-H", "-p"], field_file(directory, 8))
-        thirty_two = peak_kib(["-H", "-p"], field_file(directory, 32))
-        if eight is not None and thirty_two is not None:
-            marginal = (thirty_two - eight) / 1024.0 / 24.0
-            if not 1.2 <= marginal <= 3.5:
-                findings.append(
-                    ("A LARGE FIELD COSTS A DIFFERENT MULTIPLE",
-                     f"{marginal:.2f}x the field, and the help says about "
-                     f"twice; 8 MB {eight/1024:.1f} MiB, "
-                     f"32 MB {thirty_two/1024:.1f} MiB"))
+        # The first line too, as a header and as data: the reader there
+        # keeps copies of its own unless it is kept from them.
+        for where, args, first in (("on the second line", ["-H", "-p"], False),
+                                   ("in the header", ["-H", "-p"], True),
+                                   ("on the first line", [], True)):
+            eight = peak_kib(args, field_file(directory, 8, first))
+            thirty_two = peak_kib(args, field_file(directory, 32, first))
+            if eight is not None and thirty_two is not None:
+                marginal = (thirty_two - eight) / 1024.0 / 24.0
+                if not 1.2 <= marginal <= 3.5:
+                    findings.append(
+                        ("A LARGE FIELD COSTS A DIFFERENT MULTIPLE",
+                         f"{where}, {marginal:.2f}x the field, and the help "
+                         f"says about twice; 8 MB {eight/1024:.1f} MiB, "
+                         f"32 MB {thirty_two/1024:.1f} MiB"))
 
         # 3. Lines passed over keep nothing each. Three million more of
         # them cost 48 MB and more if they did; buffers are a few MiB.

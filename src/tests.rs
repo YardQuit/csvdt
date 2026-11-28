@@ -198,6 +198,15 @@ fn every_value_clap_accepts_also_resolves() {
 
 // ---- process_headers / process_record: one row per case ---------------
 
+/// The header as the output carries it, with the action's new columns named,
+/// as a record of its own.
+fn process_headers(headers: &csv::StringRecord, args: &ArgumentFlags) -> Result<csv::StringRecord, Box<dyn Error>> {
+    let edit = plan_header_edit(headers.len(), args)?;
+    let mut fields = Vec::with_capacity(headers.len() + 2);
+    apply_row_edit(headers, args, &edit, &mut fields);
+    Ok(csv::StringRecord::from(fields))
+}
+
 /// The options for a case that converts column 1 of the row, writing its
 /// result at `position`.
 fn converting(set: fn(&mut ArgumentFlags), position: InsertPosition) -> ArgumentFlags {
@@ -1323,14 +1332,10 @@ fn a_header_wider_than_the_widest_count_gets_the_widest_message() {
     args.has_headers = true;
     args.flexible_record = true;
     args.fill_mode = FillMode::Widest;
-    let reader = csv::ReaderBuilder::new()
-        .has_headers(true)
-        .flexible(true)
-        .from_reader(&b"a,b,c\n1,2\n"[..]);
     let mut writer = csv::Writer::from_writer(Vec::new());
     // match rather than expect_err, which would ask Tally to be Debug
     // for the sake of a test alone.
-    let error = match process_stream(reader, &Lines::new(None), &mut writer, &args, Some(2), None) {
+    let error = match process_stream(&b"a,b,c\n1,2\n"[..], &Lines::new(None), &mut writer, &args, Some(2), None) {
         Err(error) => error.to_string(),
         Ok(_) => panic!("a header wider than the count means the input changed"),
     };
@@ -1344,12 +1349,8 @@ fn a_header_wider_than_the_widest_count_gets_the_widest_message() {
     args.output_header = true;
     args.flexible_record = true;
     args.fill_mode = FillMode::Widest;
-    let reader = csv::ReaderBuilder::new()
-        .has_headers(true)
-        .flexible(true)
-        .from_reader(&b"a,b\n1,2,3\n"[..]);
     let mut writer = csv::Writer::from_writer(Vec::new());
-    process_stream(reader, &Lines::new(None), &mut writer, &args, Some(3), None).unwrap();
+    process_stream(&b"a,b\n1,2,3\n"[..], &Lines::new(None), &mut writer, &args, Some(3), None).unwrap();
     let written = String::from_utf8(writer.into_inner().unwrap()).unwrap();
     assert_eq!(written, "a,b,\n1,2,3\n");
 }
@@ -1758,10 +1759,9 @@ fn allocations_over(rows: usize, args: &ArgumentFlags) -> u64 {
 fn allocations_over_rows(row: &str, rows: usize, args: &ArgumentFlags) -> u64 {
     let input = row.repeat(rows);
     let (counted, lines) = count_lines(input.as_bytes(), None);
-    let reader = configure_reader(args).from_reader(counted);
     let mut writer = csv::Writer::from_writer(std::io::sink());
     let before = ALLOCATIONS.with(std::cell::Cell::get);
-    process_stream(reader, &lines, &mut writer, args, None, None).expect("the run succeeds");
+    process_stream(counted, &lines, &mut writer, args, None, None).expect("the run succeeds");
     ALLOCATIONS.with(std::cell::Cell::get) - before
 }
 
@@ -1855,9 +1855,8 @@ fn rows_reach_a_terminal_one_at_a_time() {
     for (flush_each_record, expected) in [(true, 3), (false, 0)] {
         let args = ArgumentFlags { flush_each_record, ..default_args() };
         let writes = std::rc::Rc::new(std::cell::Cell::new(0));
-        let reader = configure_reader(&args).from_reader("1\n2\n3\n".as_bytes());
         let mut writer = csv::Writer::from_writer(CountedWrites(writes.clone()));
-        process_stream(reader, &Lines::new(None), &mut writer, &args, None, None).unwrap();
+        process_stream("1\n2\n3\n".as_bytes(), &Lines::new(None), &mut writer, &args, None, None).unwrap();
         assert_eq!(writes.get(), expected, "flush_each_record={flush_each_record}");
     }
 }

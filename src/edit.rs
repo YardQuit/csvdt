@@ -113,17 +113,6 @@ pub(crate) fn arrange_into<'a>(
     }
 }
 
-/// The header as the output carries it, with the action's new columns named.
-pub(crate) fn process_headers(
-    headers: &csv::StringRecord,
-    args: &ArgumentFlags,
-) -> Result<csv::StringRecord, Box<dyn Error>> {
-    let edit = plan_header_edit(headers.len(), args)?;
-    let mut fields = Vec::with_capacity(headers.len() + 2);
-    apply_row_edit(headers, args, &edit, &mut fields);
-    Ok(csv::StringRecord::from(fields))
-}
-
 /// What the action makes of the header: the same edit a data row gets, with
 /// the new columns' names in place of their values. A name carries a '>' or
 /// '<' pointing at the column it was made from, unless it replaces it.

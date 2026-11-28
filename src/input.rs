@@ -450,6 +450,22 @@ pub(crate) fn configure_reader(args: &ArgumentFlags) -> csv::ReaderBuilder {
     reader_builder
 }
 
+/// A reader over INPUT, built as BUILDER says, that hands over every record,
+/// the first included, and trims none of them: the run reads the header
+/// itself, and trims as '--trim' asks.
+///
+/// Left to itself the CSV reader keeps two copies of the first record, as
+/// bytes and as text, for as long as it reads, as the header it may later be
+/// asked for, whether or not the input has one. One enormous field on the
+/// first line then cost twice its size again. Given a header of its own
+/// before it reads, it keeps nothing of the input.
+pub(crate) fn every_record<R: std::io::Read>(mut builder: csv::ReaderBuilder, input: R) -> csv::Reader<R> {
+    builder.has_headers(true).trim(csv::Trim::None);
+    let mut reader = builder.from_reader(input);
+    reader.set_headers(csv::StringRecord::new());
+    reader
+}
+
 /// Whether a path can be opened and read a second time and give the same thing
 /// again. A regular file can; a fifo cannot, and neither can the pipe that
 /// process substitution puts behind a filename. Reading one of those twice
@@ -509,9 +525,8 @@ pub(crate) fn open_input(path: &std::path::Path) -> Result<std::fs::File, Box<dy
 /// real pass, which can point at it properly.
 pub(crate) fn scan_widest_record(args: &ArgumentFlags, path: &std::path::Path) -> Result<usize, Box<dyn Error>> {
     let mut builder = configure_reader(args);
-    builder.has_headers(false).flexible(true);
-    let mut reader = builder.from_reader(
-        end_in_newline(reject_utf16(open_input(path)?)?, args));
+    builder.flexible(true);
+    let mut reader = every_record(builder, end_in_newline(reject_utf16(open_input(path)?)?, args));
 
     let mut record = csv::ByteRecord::new();
     let mut widest = 0;

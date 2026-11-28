@@ -316,12 +316,11 @@ pub(crate) fn reader_writer(args: ArgumentFlags) -> Result<(), Box<dyn Error>> {
         },
     };
     let (input, lines) = count_lines(end_in_newline(reject_utf16(input)?, &args), args.read_as_comment);
-    let reader = reader_builder.from_reader(input);
     if args.peek {
-        answer(peek_stream(reader, &args)?.as_bytes());
+        answer(peek_stream(reader_builder.from_reader(input), &args)?.as_bytes());
         return Ok(());
     }
-    let tally = process_stream(reader, &lines, &mut writer, &args, scanned_width, fill_log.as_mut())?;
+    let tally = process_stream(input, &lines, &mut writer, &args, scanned_width, fill_log.as_mut())?;
 
     if let Some(log) = fill_log.take() {
         let rows = log.finish()?;
@@ -336,8 +335,9 @@ pub(crate) fn reader_writer(args: ArgumentFlags) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Reads every record, pads and edits it as asked, and writes it, logging
-/// what a filling mode did. Returns the tally the run reports at its end.
+/// Reads every record of INPUT as the options describe, pads and edits it as
+/// asked, and writes it, logging what a filling mode did. Returns the tally
+/// the run reports at its end.
 ///
 /// Under '--lines' only the records the selection takes are edited, written,
 /// logged and counted, and reading stops after the last of them. The others
@@ -345,13 +345,16 @@ pub(crate) fn reader_writer(args: ArgumentFlags) -> Result<(), Box<dyn Error>> {
 /// and what one record hands on to the next is still handed on: the width
 /// '--flexible=fix' measures against, and the timestamp '-d' measures from.
 pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
-    mut reader: csv::Reader<R>,
+    input: R,
     lines: &Lines,
     writer: &mut csv::Writer<W>,
     args: &ArgumentFlags,
     scanned_width: Option<usize>,
     mut fill_log: Option<&mut FillLog>,
 ) -> Result<Tally, Box<dyn Error>> {
+    let mut reader = every_record(configure_reader(args), input);
+    let trim_headers = matches!(args.whitespace_trim, csv::Trim::All | csv::Trim::Headers);
+    let trim_fields = matches!(args.whitespace_trim, csv::Trim::All | csv::Trim::Fields);
     let mut tally = Tally::default();
     let mut previous_stamp: Option<Stamp> = None;
     // Where a record is, as the fill log and the out-of-bound message give
@@ -373,7 +376,11 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
         // Asked before anything pads or edits the record: empty input, or input
         // that is nothing but blank lines, which the CSV reader skips,
         // arrives here as a header of no fields.
-        let mut headers = reader.headers()?.clone();
+        let mut headers = csv::StringRecord::new();
+        reader.read_record(&mut headers)?;
+        if trim_headers {
+            headers.trim();
+        }
         // Written whether or not it was selected, as a full run writes it.
         // It is not a record taken, so the selection is asked only whether
         // anything is left to take after it.
@@ -405,10 +412,9 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
             // which is reported in the same terms as for a data row rather
             // than left to the writer's bare record-length error.
             fit_to_width(&mut headers, &mut fill_width, args.fill_mode, fill_log.as_deref_mut(), &at)?;
-            // Not stored back into the reader: nothing reads its header state
-            // after this point, the loop below only calls read_record, and
-            // the writer is handed the record directly.
-            let new_headers = process_headers(&headers, args)
+            // Planned and written as a row is, from fields borrowed from the
+            // record, so a header is never copied whole.
+            let edit = plan_header_edit(headers.len(), args)
                 .map_err(|error| locate_out_of_bound(error, &headers, None))?;
             if args.output_header {
                 // Asked of the header too, and only when one is actually
@@ -416,9 +422,10 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
                 // the output, so there is none there to be read back as a
                 // comment. It is the worst of the three cases, see
                 // report_tally.
-                let names: Vec<&str> = new_headers.iter().collect();
+                let mut names = Vec::with_capacity(headers.len() + 2);
+                apply_row_edit(&headers, args, &edit, &mut names);
                 tally.record_written(&names, args, true);
-                writer.write_record(&new_headers)?;
+                writer.write_record(&names)?;
             }
         }
         lines.forget_before(reader.position());
@@ -437,6 +444,9 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
     // a run without one costs per row what it did before there was one.
     let Some(walk) = walk.as_mut() else {
         while reader.read_record(&mut record).map_err(explain_unequal_lengths)? {
+            if trim_fields {
+                record.trim();
+            }
             convert_row(&mut record, args, lines, writer, &mut fill_width, fill_log.as_deref_mut(),
                         &mut previous_stamp, &mut tally)?;
             lines.forget_before(reader.position());
@@ -447,6 +457,9 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
         let read = reader.read_record(&mut record);
         if matches!(read, Ok(false)) {
             break;
+        }
+        if trim_fields && read.is_ok() {
+            record.trim();
         }
         let position = match &read {
             Ok(_) => record.position(),
