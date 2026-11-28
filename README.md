@@ -227,9 +227,9 @@ resolves zones against the IANA database compiled into the binary and so only
 knows the rules that existed when it was made. The tag does not move, but what
 a build of it contains does: each rebuild takes the committed `Cargo.lock` and
 moves `jiff-tzdb`, which carries the zone rules, to its newest release, and
-nothing else. A rebuild
-is published only when the dependencies or the compiler actually changed, so a
-month in which nothing moved has no release of its own.
+nothing else. A rebuild is published only when the dependencies or the
+compiler actually changed, so a month in which nothing moved has no release of
+its own.
 
 That means the version number alone does not identify a binary, and three
 kinds of release exist so that something does:
