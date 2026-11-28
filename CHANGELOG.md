@@ -58,6 +58,8 @@
 - `csvdt-executable`, `csvdt-output-mode` and `csvdt-default-arguments`
   are risky local variables, so Emacs asks before a file's local
   variables set them, and does not offer to trust them for good.
+- A run still going when Emacs exits is stopped and its temporary input
+  file removed, where it was left behind.
 
 ### Building
 
