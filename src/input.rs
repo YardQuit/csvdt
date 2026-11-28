@@ -480,7 +480,7 @@ pub(crate) fn open_input(path: &std::path::Path) -> Result<std::fs::File, Box<dy
             format!("cannot read '{}': it is a directory, not a file", crate::shown::shown_path(path))))
     };
 
-    match std::fs::File::open(path) {
+    match platform::open_for_reading(path) {
         // Unix opens a directory quite happily and fails at the first read
         // instead, as "Is a directory" from wherever that read is made.
         Ok(file) => match file.metadata().map_err(named)?.is_dir() {

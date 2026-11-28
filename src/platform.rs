@@ -192,6 +192,28 @@ pub(crate) fn stdout_identity() -> Option<(u64, u64)> {
     file_identity(&duplicate(std::io::stdout())?)
 }
 
+/// Opens the file at PATH for reading without moving its access time,
+/// where the platform allows that, so reading a file leaves it as it was
+/// found: a file kept as evidence keeps the time it was last read before.
+///
+/// On Linux that is O_NOATIME, which the kernel grants only to the file's
+/// owner (or a process allowed to act as one), so a file that belongs to
+/// somebody else is opened plainly when it is refused. Elsewhere the file is
+/// opened plainly.
+#[cfg(target_os = "linux")]
+pub(crate) fn open_for_reading(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOATIME).open(path) {
+        Err(error) if error.raw_os_error() == Some(libc::EPERM) => std::fs::File::open(path),
+        opened => opened,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn open_for_reading(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
 /// Refuses an input file that is also where the output is going.
 ///
 /// The shell opens a redirection before csvdt is started, so `csvdt in.csv >

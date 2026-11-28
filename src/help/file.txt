@@ -1,2 +1,4 @@
 Input CSV file to parse. Without it, or given as '-', standard
 input is read. A file whose name is '-' is reached as ./-.
+Reading a file changes nothing about it; on Linux its access
+time is left as it was too, where the file is yours.

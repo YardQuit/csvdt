@@ -9392,6 +9392,26 @@ fn an_input_file_that_is_also_the_output_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Reading a file does not move its access time, on the pass that converts
+/// or the one '--flexible=widest' counts with.
+#[test]
+#[cfg(target_os = "linux")]
+fn reading_a_file_leaves_its_access_time_as_it_was() {
+    let dir = scratch_dir("reading_a_file_leaves_its_access_time_as_it_was");
+    let file = dir.join("in.csv");
+    std::fs::write(&file, "id,ts\n1,1700000000\n").unwrap();
+    // Older than the file's change time, which a relatime mount, the usual
+    // kind, would move on the first read.
+    let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(946_684_800);
+    for arguments in [&["-H", "-r1"][..], &["-f=widest"]] {
+        let times = std::fs::FileTimes::new().set_accessed(long_ago);
+        std::fs::File::options().write(true).open(&file).unwrap().set_times(times).unwrap();
+        csvdt().args(arguments).arg(&file).assert().success();
+        assert_eq!(std::fs::metadata(&file).unwrap().accessed().unwrap(), long_ago, "{arguments:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Standard input that is the file standard output goes to is refused as a
 /// named input is, appending or truncating, with '-' or without, and the
 /// file is left as it was found.

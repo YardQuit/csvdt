@@ -24,6 +24,8 @@
   `csvdt < f > f` or `csvdt - < f >> f`, is refused with status 1, as a
   named input file already was. It emptied the file without a word, or
   read its own output for as long as it wrote.
+- On Linux, reading an input file you own leaves its access time as it
+  was.
 - The header is not a record taken by `--lines`: a selection of header
   lines alone says it took no record, and a header over several lines no
   longer makes the note say the selection was widened.
