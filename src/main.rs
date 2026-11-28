@@ -317,7 +317,7 @@ pub(crate) fn reader_writer(args: ArgumentFlags) -> Result<(), Box<dyn Error>> {
     };
     let (input, lines) = count_lines(end_in_newline(reject_utf16(input)?, &args), args.read_as_comment);
     if args.peek {
-        answer(peek_stream(reader_builder.from_reader(input), &args)?.as_bytes());
+        answer(peek_stream(reader_builder.from_reader(input), &lines, &args)?.as_bytes());
         return Ok(());
     }
     let tally = process_stream(input, &lines, &mut writer, &args, scanned_width, fill_log.as_mut())?;
@@ -377,7 +377,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
         // that is nothing but blank lines, which the CSV reader skips,
         // arrives here as a header of no fields.
         let mut headers = csv::StringRecord::new();
-        reader.read_record(&mut headers)?;
+        reader.read_record(&mut headers).map_err(|error| locate_csv_error(error, lines))?;
         if trim_headers {
             headers.trim();
         }
@@ -443,7 +443,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
     // Two loops rather than one asking about the selection on every row, so
     // a run without one costs per row what it did before there was one.
     let Some(walk) = walk.as_mut() else {
-        while reader.read_record(&mut record).map_err(explain_unequal_lengths)? {
+        while reader.read_record(&mut record).map_err(|error| locate_csv_error(error, lines))? {
             if trim_fields {
                 record.trim();
             }
@@ -468,7 +468,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
         let (first, last) = lines.span_of(position.as_ref(), reader.position());
         done = walk.is_done_after(last);
         if walk.takes(first, last) {
-            read.map_err(explain_unequal_lengths)?;
+            read.map_err(|error| locate_csv_error(error, lines))?;
             convert_row(&mut record, args, lines, writer, &mut fill_width, fill_log.as_deref_mut(),
                         &mut previous_stamp, &mut tally)?;
         } else {

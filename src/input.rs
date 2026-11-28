@@ -585,23 +585,38 @@ pub(crate) fn scan_widest_record(args: &ArgumentFlags, path: &std::path::Path) -
     Ok(widest)
 }
 
+/// Where a record is, as every message naming one says it: "record 3
+/// (line: 4)", its number among the records counting from 0, the header
+/// included, and the line it starts on, counting from 1.
+pub(crate) fn record_place(line: u64, record: u64) -> String {
+    format!("record {record} (line: {line})")
+}
+
+/// Puts an error the CSV reader gave in csvdt's terms. One that names a
+/// record is said again with the line from LINES, the one --lines and the
+/// fill log give: the reader's own count starts before the blank and comment
+/// lines it skipped, and does not end a line at a lone '\r'. Any other error
+/// is handed back as it was.
+///
 /// The CSV reader has no error for a quote that is opened and never closed: it
 /// reads everything after it, newlines included, as one field, so the file
 /// arrives as a record with too few fields. That is the same error a ragged
 /// file gives, and the documented remedy for raggedness, --flexible,
 /// accepts the mangled record rather than reporting it, so the message that
 /// misdirects there is the one to say what else to look for.
-pub(crate) fn explain_unequal_lengths(error: csv::Error) -> Box<dyn Error> {
-    if !matches!(error.kind(), csv::ErrorKind::UnequalLengths { .. }) {
-        return error.into();
-    }
-
-    Box::new(std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        format!("{error}\nIf the file does not look ragged, check for a quote \
-                 that is opened and never closed: everything after it, newlines \
-                 included, is read as one field, which arrives here as a record \
-                 with too few fields. '--flexible' would accept that record \
-                 rather than report it."),
-    ))
+pub(crate) fn locate_csv_error(error: csv::Error, lines: &Lines) -> Box<dyn Error> {
+    let Some(position) = error.position() else { return error.into() };
+    let place = record_place(lines.line_of(Some(position)), position.record());
+    let message = match error.kind() {
+        csv::ErrorKind::UnequalLengths { expected_len, len, .. } => format!(
+            "CSV error: {place}: found record with {len} fields, but the previous record has {expected_len} \
+             fields\nIf the file does not look ragged, check for a quote that is opened and never closed: \
+             everything after it, newlines included, is read as one field, which arrives here as a record with \
+             too few fields. '--flexible' would accept that record rather than report it."),
+        csv::ErrorKind::Utf8 { err, .. } => format!(
+            "CSV error: {place}: invalid UTF-8 in field {} near byte index {}", err.field(), err.valid_up_to()),
+        csv::ErrorKind::Deserialize { err, .. } => format!("CSV error: {place}: {err}"),
+        _ => return error.into(),
+    };
+    Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, message))
 }

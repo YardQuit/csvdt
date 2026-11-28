@@ -139,9 +139,9 @@ that shows up as is a record with too few fields, which is also
 what a genuinely ragged file gives, and it is the only sign
 there is:
 
-|    a,b     -> CSV error: found record with 1 fields,
-|    "x,2       but the previous record has 2 fields
-|    3,4
+|    a,b     -> CSV error: record 1 (line: 2): found record
+|    "x,2       with 1 fields, but the previous record has 2
+|    3,4        fields
 
 This matters because of what the obvious next step does.
 --flexible is the answer to raggedness, so reaching for it here

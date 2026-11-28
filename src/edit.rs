@@ -25,7 +25,7 @@ pub(crate) fn out_of_bound() -> Box<dyn Error> {
 
 /// Attaches which record an out-of-bound column was measured against, AT its
 /// line and record number, or the header where AT is None. Said in the
-/// same terms the CSV reader's own errors use: "record 3 (line: 4)" for a data
+/// same terms as the CSV reader's errors: "record 3 (line: 4)" for a data
 /// row, "the header" for the header. The bare message names neither the
 /// record nor its width, which matters most in a ragged file, where finding
 /// the one short row is the task. Any other error is handed back as it was.
@@ -37,7 +37,7 @@ pub(crate) fn locate_out_of_bound(
     }
     let location = match at {
         None => "the header".to_string(),
-        Some((line, number)) => format!("record {number} (line: {line})"),
+        Some((line, number)) => crate::input::record_place(line, number),
     };
     Box::new(std::io::Error::new(
         std::io::ErrorKind::InvalidData,

@@ -35,6 +35,12 @@
 - The header is not a record taken by `--lines`: a selection of header
   lines alone says it took no record, and a header over several lines no
   longer makes the note say the selection was widened.
+- A CSV error that names a record, a record of the wrong length or one
+  that is not UTF-8, gives the line it starts on as `--lines` and the
+  fill log count it, in the form `record 1 (line: 2)`. The reader's own
+  count started before the blank and comment lines it skipped, and the
+  byte offset it gave was the record's, not the bad byte's, so both are
+  gone. `--peek` names the line the same way.
 
 ### Emacs
 

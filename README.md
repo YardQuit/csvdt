@@ -459,16 +459,16 @@ stripped if present. That covers modern Windows output, PowerShell 7's
 Anything else is refused rather than guessed at:
 
 - **cp1252 / latin-1**, which Excel's plain "Save as CSV" produces on a Western
-  locale, fails naming the record and the line it is in, the field, and how far
-  into that field the first bad byte lies:
+  locale, fails naming the record and the line it starts on, the field, and how
+  far into that field the first bad byte lies:
 
   ```
-  csvdt: CSV parse error: record 1 (line 2, field: 1, byte: 8): invalid utf-8: invalid UTF-8 in field 1 near byte index 3
+  csvdt: CSV error: record 1 (line: 2): invalid UTF-8 in field 1 near byte index 3
   ```
 
-  Read that `byte:` with care: it is where the *record* starts, not where the
-  bad byte is. The bad byte here is at offset 32; byte 8 is where record 1
-  begins, and `near byte index 3` is how far into field 1 it lies. Converting
+  The line is counted as `--lines` and the fill log count it, past any blank
+  or comment lines before the record. Fields are counted from 0, and
+  `near byte index 3` is how far into field 1 the bad byte lies. Converting
   the file is the answer either way.
 - **UTF-16** is named explicitly, including without a byte-order mark. That case
   is worth the special handling: pure-ASCII UTF-16 has a NUL after every

@@ -5038,16 +5038,8 @@ fn non_utf8_input_is_a_clean_error_naming_where_it_failed() {
     // action touches.
     //
     // Every coordinate the message gives is pinned here, because the docs
-    // describe them and only the words "invalid utf-8" were ever checked,
-    // so the description could say the byte offset was the first bad byte's
-    // and nobody would notice. It is the record's. In this file:
-    //
-    //   ts,note\n            bytes 0..7
-    //   2024-...Z,caf\xe9\n  record 1, starting at byte 8
-    //
-    // so the bad byte is at 32, the record starts at 8, and 3 is how far into
-    // field 1 the bad byte lies. All three numbers are useful and none of them
-    // is the other.
+    // describe them. In this file the bad byte is at 32, in record 1, which
+    // starts on line 2, and 3 bytes into field 1.
     let dir = scratch_dir("non_utf8_input_is_a_clean_error_naming_where_it_failed");
     let path = dir.join("latin1.csv");
     let bytes = b"ts,note\n2024-01-01T00:00:00Z,caf\xe9\n";
@@ -5061,13 +5053,24 @@ fn non_utf8_input_is_a_clean_error_naming_where_it_failed() {
         .assert()
         .failure()
         .code(1)
-        .stderr(predicate::str::contains("invalid utf-8"))
-        // The record and the line it is in, the field, and the byte the
-        // record begins at: not the byte the bad one is at.
-        .stderr(predicate::str::contains(
-            "record 1 (line 2, field: 1, byte: 8)"))
-        // And how far into that field it lies.
-        .stderr(predicate::str::contains("field 1 near byte index 3"));
+        .stderr(predicate::str::diff(
+            "csvdt: CSV error: record 1 (line: 2): invalid UTF-8 in field 1 near byte index 3\n"));
+}
+
+/// A CSV error names the line its record starts on as '--lines' and the
+/// fill log count it: past the blank lines the reader skipped before the
+/// record, with CRLF and a lone CR each ending a line, and under '--peek'
+/// as in a run.
+#[test]
+fn a_csv_error_names_the_line_after_skipped_blank_lines() {
+    let ragged = format!("a,b\r\n{}1\r\n", "\r\n".repeat(40_000));
+    let (_, err) = run_lines(&["-H", "-p"], &ragged, 1);
+    assert!(err.starts_with("csvdt: CSV error: record 1 (line: 40002): found record with 1 fields"), "{err}");
+    let (_, err) = run_lines(&["-H", "-p", "--lines", "40002"], &ragged, 1);
+    assert!(err.starts_with("csvdt: CSV error: record 1 (line: 40002): found record with 1 fields"), "{err}");
+    let output = csvdt().args(["-H", "--peek"]).write_stdin(&b"a,b\r\r\nx,caf\xe9\n"[..]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stderr),
+               "csvdt: CSV error: record 1 (line: 3): invalid UTF-8 in field 1 near byte index 3\n");
 }
 
 #[test]
@@ -5381,7 +5384,7 @@ fn flexible_widest_still_refuses_bad_encodings() {
         .assert()
         .failure()
         .code(1)
-        .stderr(predicate::str::contains("invalid utf-8"));
+        .stderr(predicate::str::contains("CSV error: record 1 (line: 2): invalid UTF-8 in field 0"));
 }
 
 // ---- --peek: the column numbers, above the rows they belong to -----------

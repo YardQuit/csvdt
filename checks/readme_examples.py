@@ -103,12 +103,11 @@ def matches(got, expected):
 MESSAGE_EXAMPLES = [
     # (file, the README's line, argv, stdin, a file to write first)
     ("README.md",
-     "csvdt: CSV parse error: record 1 (line 2, field: 1, byte: 8): "
-     "invalid utf-8: invalid UTF-8 in field 1 near byte index 3",
+     "csvdt: CSV error: record 1 (line: 2): "
+     "invalid UTF-8 in field 1 near byte index 3",
      ["cp1252.csv"], None,
      # Sized so the numbers the README's prose explains are these numbers:
-     # record 1 begins at byte 8, and the first bad byte is at offset 32,
-     # three bytes into field 1.
+     # the first bad byte is three bytes into field 1.
      ("cp1252.csv", b"name,tx\n" + b"a" * 20 + b"," + b"abc\xe9def\n")),
     ("README.md",
      "csvdt: nothing converted: all 2 values were written as parse_err. "

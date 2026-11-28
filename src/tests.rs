@@ -1968,6 +1968,114 @@ fn line_starts_kept_do_not_grow_with_the_lines_passed() {
     }
 }
 
+/// A seeded source of numbers for generated input (splitmix64), so a failure
+/// repeats.
+struct Draw(u64);
+
+impl Draw {
+    /// A number below LIMIT.
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (mixed ^ (mixed >> 31)) % limit
+    }
+
+    /// One of CHOICES.
+    fn pick<'a>(&mut self, choices: &[&'a [u8]]) -> &'a [u8] {
+        choices[self.below(choices.len() as u64) as usize]
+    }
+}
+
+/// The line holding byte AT of BYTES, counting from 1, worked out the plain
+/// way: a line ends at '\n', at CRLF and at a '\r' on its own.
+fn reference_line(bytes: &[u8], at: usize) -> u64 {
+    let ends = bytes[..at].iter().enumerate().filter(|&(index, &byte)| {
+        byte == b'\n' || (byte == b'\r' && bytes.get(index + 1) != Some(&b'\n'))
+    });
+    1 + ends.count() as u64
+}
+
+/// An input of two-field records with blank lines, comment lines beginning
+/// with COMMENT, quoted newlines, every line ending and sometimes a
+/// byte-order mark, whose record numbered BAD is the one given; where that
+/// record starts, and whether blank or comment lines come just before it.
+fn input_with_bad_record(draw: &mut Draw, comment: Option<u8>, bad: u64, bad_record: &[u8]) -> (Vec<u8>, usize, bool) {
+    const ENDINGS: &[&[u8]] = &[b"\n", b"\r\n", b"\r"];
+    const FIELDS: &[&[u8]] = &[b"x", b"7", b"\"a\nb\"", b"\"a\r\nb\"", b"\"a\rb\"", b"\"#x\"", b"\"\n\n\""];
+    let mut input = Vec::new();
+    if draw.below(3) == 0 {
+        input.extend_from_slice(b"\xef\xbb\xbf");
+    }
+    let (mut start, mut skipped) = (0, false);
+    for record in 0..=bad + draw.below(3) {
+        let filler = draw.below(4);
+        skipped |= record == bad && filler > 0;
+        for _ in 0..filler {
+            match comment {
+                Some(character) if draw.below(2) == 0 => {
+                    input.extend_from_slice(&[character, b' ', b'c']);
+                    input.extend_from_slice(draw.pick(&[b"\n", b"\r\n"]));
+                },
+                _ => input.extend_from_slice(draw.pick(ENDINGS)),
+            }
+        }
+        if record == bad {
+            start = input.len();
+            input.extend_from_slice(bad_record);
+        } else {
+            input.extend_from_slice(draw.pick(FIELDS));
+            input.push(b',');
+            input.extend_from_slice(draw.pick(FIELDS));
+        }
+        input.extend_from_slice(draw.pick(ENDINGS));
+    }
+    (input, start, skipped)
+}
+
+/// A CSV error that names a record gives the line it starts on as the plain
+/// count of the input's lines does, past blank lines and comment lines, with
+/// a lone '\r' and CRLF each ending a line, a byte-order mark before the
+/// first and newlines inside quoted fields. Both errors a record can give are
+/// asked, with and without a header and '--lines'.
+#[test]
+fn a_csv_error_names_the_line_the_record_starts_on() {
+    let mut draw = Draw(0);
+    let mut seen = [false; 5];
+    for case in 0..600 {
+        let comment = [None, Some(b'#')][draw.below(2) as usize];
+        let bad = 1 + draw.below(6);
+        let (bad_record, said): (&[u8], &str) = match case % 2 {
+            0 => (b"z", "found record with 1 fields, but the previous record has 2 fields"),
+            _ => (b"x,caf\xe9", "invalid UTF-8 in field 1 near byte index 3"),
+        };
+        let (input, start, skipped) = input_with_bad_record(&mut draw, comment, bad, bad_record);
+        let line = reference_line(&input, start);
+        let args = ArgumentFlags {
+            read_as_comment: comment.map(char::from),
+            has_headers: draw.below(2) == 0,
+            lines: (draw.below(2) == 0).then(|| LineSelection::parse(&line.to_string()).unwrap()),
+            ..default_args()
+        };
+        let (counted, lines) = count_lines(end_in_newline(&input[..], &args), args.read_as_comment);
+        let mut writer = csv::Writer::from_writer(std::io::sink());
+        let Err(error) = process_stream(counted, &lines, &mut writer, &args, None, None) else {
+            panic!("case {case}: the bad record did not stop the run");
+        };
+        let error = error.to_string();
+        let want = format!("CSV error: record {bad} (line: {line}): {said}");
+        assert!(error.starts_with(&want), "case {case}: {error:?} for {input:?}, want {want:?}");
+        let lone_cr = input.windows(2).any(|pair| pair[0] == b'\r' && pair[1] != b'\n');
+        seen[0] |= input.starts_with(b"\xef\xbb\xbf");
+        seen[1] |= lone_cr;
+        seen[2] |= input.windows(2).any(|pair| pair == b"# ");
+        seen[3] |= skipped;
+        seen[4] |= args.lines.is_some() && skipped;
+    }
+    assert_eq!(seen, [true; 5], "byte-order mark, lone CR, comment, skipped lines, --lines over them");
+}
+
 // ---- --lines -------------------------------------------------------------------
 
 /// The ranges a '--lines' value comes to, written back the way it reads them.
