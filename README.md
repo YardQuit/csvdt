@@ -852,6 +852,24 @@ binaries are frozen at that moment; `release` is where a build of the same
 version with current zone rules lives, and the version's own `BUILD-INFO`
 names the database it was published with.
 
+## Credits
+
+csvdt is built on, and checked against, the work of others.
+
+- [jiff](https://github.com/BurntSushi/jiff) and its `jiff-tzdb` crate: dates,
+  times, offsets and zones, and the copy of the IANA tz database that is
+  compiled into the binary.
+- The [IANA time zone database](https://www.iana.org/time-zones): the zone
+  rules behind `-l/--local`.
+- [csv](https://github.com/BurntSushi/rust-csv) and `csv-core`: reading and
+  writing CSV records, and the rules for what counts as a number.
+- [clap](https://github.com/clap-rs/clap) and `clap_mangen`: the command line
+  and the manual page.
+- [iana-time-zone](https://github.com/strawlab/iana-time-zone): finding the
+  host's own zone name.
+- Python's `csv` and `datetime` modules: the second implementation that
+  `checks/` holds csvdt against.
+
 ## License
 
 GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
