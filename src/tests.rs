@@ -1958,6 +1958,14 @@ fn line_starts_kept_do_not_grow_with_the_lines_passed() {
     let crlf = |n: usize| format!("a\r\n{}\"{}\"\r\nb\r\n", "\r\n".repeat(n), "x\r\n".repeat(n));
     let (_, spans) = line_starts_kept_over(&crlf(100_000), None);
     assert_eq!(spans, [(1, 1), (100_002, 200_002), (200_003, 200_003)]);
+    // A comment runs on past every lone CR to the next '\n', however many
+    // lines that is, and the record after it is still given its line.
+    for n in [10, 100_000] {
+        let input = format!("a\n#c\r{}y\nb\n", "x\r".repeat(n));
+        let (kept, spans) = line_starts_kept_over(&input, Some('#'));
+        assert!(kept < 40_000, "{kept} kept");
+        assert_eq!(spans, [(1, 1), (n as u64 + 4, n as u64 + 4)], "{n} lines");
+    }
 }
 
 // ---- --lines -------------------------------------------------------------------

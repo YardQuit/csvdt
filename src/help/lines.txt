@@ -24,16 +24,18 @@ comment or blank lines, or lines past the end, writes no row and
 says so.
 
 The input is read as a full run reads it, so comment lines,
-blank lines and quoted newlines are taken the same way. What one
-record hands to the next is handed on too: '-d' with one column
-measures the first selected row from the row before it, selected
-or not, '--flexible=fix' measures against the first record of
-the input, and '--flexible=widest' against the widest. The fill
-log logs only the records taken, by their lines in the input.
-The header under -H/--has-header is always the input's first
-record and is never a record taken: -p/--print-header writes it
-once at the top, whether or not it was selected, and the note on
-stderr leaves its lines out.
+blank lines and quoted newlines are taken the same way, and a
+comment line runs to the next newline, past any carriage return
+alone, as the reader reads it. What one record hands to the next
+is handed on too: '-d' with one column measures the first
+selected row from the row before it, selected or not,
+'--flexible=fix' measures against the first record of the input,
+and '--flexible=widest' against the widest. The fill log logs
+only the records taken, by their lines in the input. The header
+under -H/--has-header is always the input's first record and is
+never a record taken: -p/--print-header writes it once at the
+top, whether or not it was selected, and the note on stderr
+leaves its lines out.
 
 A record not taken is read and nothing more: it is not written,
 logged or counted, and nothing in it stops the run, not a row of

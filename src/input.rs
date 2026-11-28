@@ -45,6 +45,8 @@ pub(crate) struct LineStarts {
     /// Whether the last byte passed was a '\r', which ends a line, unless the
     /// byte after it is a '\n' that ends the same one.
     after_cr: bool,
+    /// Whether the last line to end was ended by a '\r' on its own.
+    ended_by_cr: bool,
 }
 
 /// One line start kept in [`LineStarts`].
@@ -56,6 +58,12 @@ struct LineStart {
     line: u64,
     /// The line's first byte.
     first: u8,
+    /// Whether the line before it ended at a '\r' on its own, which does not
+    /// end a comment.
+    after_lone_cr: bool,
+    /// Whether the line before it, where that one is no longer kept, was in
+    /// a comment as the reader reads one, from the start of the next record.
+    comment_before: bool,
 }
 
 /// The fewest line starts gathered before the ones no longer needed are let
@@ -69,6 +77,23 @@ impl LineStarts {
         first == b'\n' || first == b'\r' || self.comment == Some(first)
     }
 
+    /// Whether the reader passes over the line starting at START, on its way
+    /// from where a record is read to where it starts: a blank line, a
+    /// comment line, or the rest of a comment that ran on past a lone '\r',
+    /// since only a '\n' ends one. PREVIOUS is the line start before it, or
+    /// None at the start of the way; IN_COMMENT says whether that line was
+    /// in a comment, and is moved on to whether this one is.
+    fn passes_over(&self, start: LineStart, previous: Option<LineStart>, in_comment: &mut bool) -> bool {
+        let before = match previous {
+            None => false,
+            Some(previous) if previous.line + 1 == start.line => *in_comment,
+            Some(_) => start.comment_before,
+        };
+        let running_on = before && start.after_lone_cr;
+        *in_comment = running_on || self.comment == Some(start.first);
+        running_on || self.skips(start.first)
+    }
+
     /// The index of the line start kept for the line holding the byte at
     /// offset AT, or None where AT is before every line kept.
     fn holding(&self, at: u64) -> Option<usize> {
@@ -77,34 +102,45 @@ impl LineStarts {
 
     /// Lets go of the line starts nothing can ask about again. Kept are the
     /// line holding the start of the next record and the one after it, the
-    /// first line after the one holding it that is not skipped, which is
+    /// first line after the one holding it that is not passed over, which is
     /// where that record starts when it is not the holding line itself, and
     /// the lines of the last two reads, which hold where the record being
-    /// read ends. Linear in what is kept, and done only once
+    /// read ends. A line kept after lines let go carries whether the last of
+    /// them was in a comment. Linear in what is kept, and done only once
     /// that has doubled, so a line costs a constant.
     fn let_go(&mut self) {
         let from = self.holding(self.next_record).unwrap_or(0);
         let recent = self.holding(self.recent_reads[0]).unwrap_or(0);
         let mut found_record = false;
-        let mut index = 0;
+        let mut in_comment = false;
+        let mut previous: Option<LineStart> = None;
+        let mut dropped = false;
         let mut kept = 0;
-        while index < self.starts.len() {
-            let start = self.starts[index];
+        for index in 0..self.starts.len() {
+            let mut start = self.starts[index];
+            let comment_before = in_comment;
+            let passed_over = index >= from && self.passes_over(start, previous, &mut in_comment);
             let keep = if index < from {
                 false
             } else if index <= from + 1 || index >= recent {
                 true
             } else {
-                !found_record && !self.skips(start.first)
+                !found_record && !passed_over
             };
             // Not the holding line itself: after a CRLF the next record is
             // read from the '\n', the last byte of the line before its own.
-            found_record |= index > from && !self.skips(start.first);
+            found_record |= index > from && !passed_over;
+            if index >= from {
+                previous = Some(start);
+            }
             if keep {
+                if dropped {
+                    start.comment_before = comment_before;
+                }
                 self.starts[kept] = start;
                 kept += 1;
             }
-            index += 1;
+            dropped = index >= from && !keep;
         }
         self.starts.truncate(kept);
         self.let_go_at = KEPT_LINE_STARTS.max(2 * kept);
@@ -130,6 +166,7 @@ impl Lines {
             offset: 0,
             at_line_start: true,
             after_cr: false,
+            ended_by_cr: false,
         })))
     }
 
@@ -153,7 +190,10 @@ impl Lines {
             at_line_start = true;
         }
         if at_line_start {
-            while index + 1 < kept.len() && starts.skips(kept[index].first) {
+            let mut in_comment = false;
+            let mut previous = None;
+            while index + 1 < kept.len() && starts.passes_over(kept[index], previous, &mut in_comment) {
+                previous = Some(kept[index]);
                 index += 1;
             }
         }
@@ -220,11 +260,18 @@ impl<R: std::io::Read> std::io::Read for CountLines<R> {
         if lines.after_cr && count > 0 {
             lines.after_cr = false;
             lines.at_line_start = true;
+            lines.ended_by_cr = bytes[0] != b'\n';
             at = usize::from(bytes[0] == b'\n');
         }
         while at < bytes.len() {
             if lines.at_line_start {
-                let start = LineStart { offset: lines.offset + at as u64, line: lines.next_line, first: bytes[at] };
+                let start = LineStart {
+                    offset: lines.offset + at as u64,
+                    line: lines.next_line,
+                    first: bytes[at],
+                    after_lone_cr: lines.ended_by_cr,
+                    comment_before: false,
+                };
                 lines.starts.push(start);
                 lines.next_line += 1;
                 lines.at_line_start = false;
@@ -233,12 +280,14 @@ impl<R: std::io::Read> std::io::Read for CountLines<R> {
             at += found + 1;
             if bytes[at - 1] == b'\n' {
                 lines.at_line_start = true;
+                lines.ended_by_cr = false;
                 continue;
             }
             match bytes.get(at) {
                 Some(&byte) => {
                     at += usize::from(byte == b'\n');
                     lines.at_line_start = true;
+                    lines.ended_by_cr = byte != b'\n';
                 },
                 // Whether the line ended here or ends at a '\n' still to
                 // come is for the next read to say.

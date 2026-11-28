@@ -9666,6 +9666,26 @@ fn lines_counts_a_lone_cr_as_a_line_end() {
     assert!(err.contains("record 1 (line: 3) has 1 field(s)"), "{err}");
 }
 
+/// A comment line runs to the next '\n', as the reader reads it, so the
+/// line after a lone CR in a comment is comment too, and the record after
+/// it is given its own line. In a file whose lines all end in a lone CR, a
+/// comment line therefore takes the records after it up to the next '\n',
+/// which is what the help says.
+#[test]
+fn lines_reads_a_comment_line_to_the_next_newline() {
+    let input = "h0,h1\n#c\rv1\nv2\n";
+    let (_, err) = run_lines(&["-H", "--comment", "#", "-f=fix", "--fill-log", "-"], input, 0);
+    assert!(err.starts_with("line,record,fields,width,delta,status\n4,1,1,2,-1,padded\n"), "{err}");
+    let (out, err) = run_lines(&["-H", "--comment", "#", "-f=fix", "--lines", "3"], input, 0);
+    assert_eq!(out, "");
+    assert!(err.contains("took no record"), "{err}");
+    let (out, _) = run_lines(&["-H", "--comment", "#", "-f=fix", "--lines", "4"], input, 0);
+    assert_eq!(out, "v2,\n");
+    // Lone CR line ends throughout: the comment takes the rows after it.
+    let (out, _) = run_lines(&["-H", "-p", "--comment", "#"], "a,b\r#c\r1,2\r3,4\r", 0);
+    assert_eq!(out, "a,b\n");
+}
+
 /// Each malformed value is refused before the input is read, with status
 /// 100, naming the option and quoting what was given.
 #[test]
