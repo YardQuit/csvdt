@@ -75,8 +75,15 @@ pub(crate) fn create_spool_file(path: &std::path::Path) -> std::io::Result<std::
     }
 
     let file = options.open(path)?;
+    // Some network and FUSE file systems refuse to unlink a file that is
+    // open. Closing it first lets the name go, so the run stops with nothing
+    // left behind rather than an empty file.
     #[cfg(not(windows))]
-    std::fs::remove_file(path)?;
+    if let Err(error) = std::fs::remove_file(path) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
     Ok(file)
 }
 
@@ -133,8 +140,9 @@ pub(crate) fn spool(mut input: impl std::io::Read) -> Result<TempSpool, Box<dyn 
         "could not create a temporary file for '--flexible=widest' in {}: \
          every name csvdt tried was already taken ({}). That mode reads its \
          input twice, and a pipe cannot be rewound, so it needs one. Set {} \
-         to a directory csvdt can write, or clear the stale 'csvdt-widest-*' \
-         files out of that one.",
+         to a directory csvdt can write; a run leaves no such file behind, \
+         so the 'csvdt-widest-*' files there were put there by something \
+         else.",
         crate::shown::shown_path(&directory),
         refusal
             .map(|error| error.to_string())

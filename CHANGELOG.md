@@ -49,6 +49,8 @@
   count started before the blank and comment lines it skipped, and the
   byte offset it gave was the record's, not the bad byte's, so both are
   gone. `--peek` names the line the same way.
+- `-H --peek` reads the header as a run with `-H` does, so a header that
+  is not UTF-8 is refused there too, where it was passed over.
 
 ### Emacs
 

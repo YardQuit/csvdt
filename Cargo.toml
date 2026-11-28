@@ -33,8 +33,9 @@ iana-time-zone = "0.1"
 # the page cannot describe options the binary does not have. See
 # '--generate-man'.
 clap_mangen = "0.3"
-# Already in the tree through iana-time-zone; direct so a signal can remove
-# the '--flexible=widest' spool, which std gives no way to hear about.
+# Already in the tree through iana-time-zone; direct for the open flags and
+# error numbers std does not name: O_NOATIME, so reading a file leaves its
+# access time alone, O_NONBLOCK for a TZ path, and EBADF, EPERM.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
