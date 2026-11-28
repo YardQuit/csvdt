@@ -8570,6 +8570,37 @@ fn a_tz_path_that_is_not_a_regular_file_is_refused_for_what_it_is() {
     }
 }
 
+/// A TZ path is read to a bound, so a file larger than any zone file is
+/// refused for that rather than read whole, and a fifo is refused for what
+/// it is without waiting for a writer.
+#[cfg(unix)]
+#[test]
+fn a_tz_path_is_read_only_as_far_as_a_zone_file_goes() {
+    let dir = scratch_dir("a_tz_path_is_read_only_as_far_as_a_zone_file_goes");
+    let large = dir.join("large");
+    let mut zone = std::fs::read("/usr/share/zoneinfo/Europe/Oslo").unwrap_or_else(|_| b"TZif".to_vec());
+    zone.resize(2 << 20, 0);
+    std::fs::write(&large, zone).unwrap();
+    csvdt()
+        .args(["-H", "-l0"])
+        .env("TZ", &large)
+        .write_stdin("ts\n2024-06-15T12:00:00Z\n")
+        .assert()
+        .code(100)
+        .stderr(predicate::str::contains("(it is larger than 1 MiB, which no zone file is)"));
+    let fifo = dir.join("fifo");
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    csvdt()
+        .args(["-H", "-l0"])
+        .env("TZ", &fifo)
+        .write_stdin("ts\n2024-06-15T12:00:00Z\n")
+        .timeout(std::time::Duration::from_secs(20))
+        .assert()
+        .code(100)
+        .stderr(predicate::str::contains("which exists but is not a regular file"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_empty_file_argument_is_refused_rather_than_read_as_stdin() {
     // A "$file" that expands to nothing must not be read as no file at all,

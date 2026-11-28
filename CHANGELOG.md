@@ -26,6 +26,8 @@
   read its own output for as long as it wrote.
 - On Linux, reading an input file you own leaves its access time as it
   was.
+- A `TZ` path is opened once, checked to be a regular file once open,
+  and read to 1 MiB at most; a larger file is refused as holding no zone.
 - The header is not a record taken by `--lines`: a selection of header
   lines alone says it took no record, and a header over several lines no
   longer makes the note say the selection was widened.

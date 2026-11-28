@@ -88,21 +88,20 @@ pub(crate) fn zone_from_tz(name: &str, set: &str) -> Result<TimeZone, Box<dyn Er
         // A path that is there but names a device, a directory or a pipe is
         // refused too, and said to be what it is, so that nobody hunts for a
         // typo in a path that exists.
-        match std::fs::metadata(name) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(refusal(format!(
+        return zone_file(name).map_err(|error| refusal(match error {
+            ZoneFileError::Missing => format!(
                 "TZ names the file '{}', which does not exist. '--local' would \
                  otherwise have reported UTC as though it were the zone that \
-                 file holds. Check the path, or set TZ to a zone name", shown(name)))),
-            Ok(about) if !about.is_file() => return Err(refusal(format!(
+                 file holds. Check the path, or set TZ to a zone name", shown(name)),
+            ZoneFileError::NotRegular => format!(
                 "TZ names '{}', which exists but is not a regular file, so it \
                  holds no zone. '--local' would otherwise have reported UTC as \
                  though it were the zone that path holds. Check the path, or \
-                 set TZ to a zone name", shown(name)))),
-            _ => {}
-        }
-        return zone_file(name).map_err(|error| refusal(format!(
-            "TZ names the file '{}', which is not a zone file this build can \
-             read ({}). Check the path, or set TZ to a zone name", shown(name), shown(&error.to_string()))));
+                 set TZ to a zone name", shown(name)),
+            ZoneFileError::Unreadable(error) => format!(
+                "TZ names the file '{}', which is not a zone file this build can \
+                 read ({}). Check the path, or set TZ to a zone name", shown(name), shown(&error)),
+        }));
     }
     if is_posix_tz_rule(name) {
         return TimeZone::posix(name).map_err(|error| refusal(format!(
@@ -145,7 +144,51 @@ pub(crate) fn system_zone() -> Result<TimeZone, Box<dyn Error>> {
     }
 }
 
+/// The most a zone file is read to. The largest in the IANA database is a
+/// few kilobytes, so anything past this holds no zone.
+pub(crate) const ZONE_FILE_LIMIT: u64 = 1 << 20;
+
+/// Why a zone file could not be read.
+#[derive(Debug)]
+pub(crate) enum ZoneFileError {
+    /// Nothing is at the path.
+    Missing,
+    /// What is at the path is a device, a directory or a pipe.
+    NotRegular,
+    /// The file could not be read, or holds no zone, for the reason given.
+    Unreadable(String),
+}
+
 /// The zone held in the TZif file at PATH.
-pub(crate) fn zone_file(path: &str) -> Result<TimeZone, Box<dyn Error>> {
-    Ok(TimeZone::tzif(path, &std::fs::read(path)?)?)
+///
+/// The file is opened once and asked, once open, whether it is a regular
+/// file, so it cannot be swapped for something else between the question and
+/// the read. It is opened without waiting, so a fifo at the path is refused
+/// rather than waited on for a writer, and read to [`ZONE_FILE_LIMIT`] at
+/// most, so a file that grows without end, or a large one, is refused rather
+/// than read whole into memory.
+pub(crate) fn zone_file(path: &str) -> Result<TimeZone, ZoneFileError> {
+    use std::io::Read;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let file = options.open(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => ZoneFileError::Missing,
+        _ => ZoneFileError::Unreadable(error.to_string()),
+    })?;
+    match file.metadata() {
+        Ok(about) if about.is_file() => {},
+        Ok(_) => return Err(ZoneFileError::NotRegular),
+        Err(error) => return Err(ZoneFileError::Unreadable(error.to_string())),
+    }
+    let mut bytes = Vec::new();
+    file.take(ZONE_FILE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| ZoneFileError::Unreadable(error.to_string()))?;
+    if bytes.len() as u64 > ZONE_FILE_LIMIT {
+        return Err(ZoneFileError::Unreadable(format!(
+            "it is larger than {} MiB, which no zone file is", ZONE_FILE_LIMIT >> 20)));
+    }
+    TimeZone::tzif(path, &bytes).map_err(|error| ZoneFileError::Unreadable(error.to_string()))
 }
