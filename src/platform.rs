@@ -213,9 +213,7 @@ pub(crate) fn refuse_input_that_is_also_the_output(
     path: &std::path::Path,
     input: &std::fs::File,
 ) -> Result<(), Box<dyn Error>> {
-    let regular = input.metadata().is_ok_and(|about| about.file_type().is_file());
-    let read_from = file_identity(input);
-    if !regular || read_from.is_none() || read_from != stdout_identity() {
+    if !is_also_the_output(input) {
         return Ok(());
     }
     let path = crate::shown::shown_path(path);
@@ -226,4 +224,27 @@ pub(crate) fn refuse_input_that_is_also_the_output(
                  {path}' has already emptied it and '>> {path}' would leave \
                  the file followed by a conversion of itself. Write another \
                  file and move it into place"))))
+}
+
+/// Refuses a standard input that is the file standard output goes to, as
+/// [`refuse_input_that_is_also_the_output`] refuses a named one, for the
+/// same reasons: 'csvdt < f > f' has emptied the file before csvdt runs,
+/// and 'csvdt < f >> f' would read its own output for as long as it wrote.
+pub(crate) fn refuse_stdin_that_is_also_the_output() -> Result<(), Box<dyn Error>> {
+    if !duplicate(std::io::stdin()).is_some_and(|stdin| is_also_the_output(&stdin)) {
+        return Ok(());
+    }
+    Err(Box::new(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        "standard input is both the input and where the output is going. The \
+         shell opens a redirection before csvdt runs, so 'csvdt < f > f' has \
+         already emptied the file and 'csvdt < f >> f' would leave it followed \
+         by a conversion of itself. Write another file and move it into place")))
+}
+
+/// Whether INPUT is a regular file and standard output is the same file.
+fn is_also_the_output(input: &std::fs::File) -> bool {
+    let regular = input.metadata().is_ok_and(|about| about.file_type().is_file());
+    let read_from = file_identity(input);
+    regular && read_from.is_some() && read_from == stdout_identity()
 }

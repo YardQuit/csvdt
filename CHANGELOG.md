@@ -20,6 +20,10 @@
 - Messages that quote a file name, a directory or a `TZ` value show its
   control characters and bidi marks escaped, as `--peek` shows a field's,
   so a crafted name cannot run escape sequences on the terminal.
+- Standard input that is the file standard output goes to, as in
+  `csvdt < f > f` or `csvdt - < f >> f`, is refused with status 1, as a
+  named input file already was. It emptied the file without a word, or
+  read its own output for as long as it wrote.
 - The header is not a record taken by `--lines`: a selection of header
   lines alone says it took no record, and a header over several lines no
   longer makes the note say the selection was widened.

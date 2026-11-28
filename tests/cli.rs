@@ -9392,6 +9392,46 @@ fn an_input_file_that_is_also_the_output_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Standard input that is the file standard output goes to is refused as a
+/// named input is, appending or truncating, with '-' or without, and the
+/// file is left as it was found.
+#[test]
+fn standard_input_that_is_also_the_output_is_refused() {
+    let dir = scratch_dir("standard_input_that_is_also_the_output_is_refused");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("in.csv");
+    let contents = "id,ts\n1,1700000000\n";
+    for (arguments, append) in [(&["-H", "-p", "-r1"][..], true), (&["-r1", "-"], true), (&["-f=widest"], true),
+                                (&["-H", "-r1"], false)] {
+        std::fs::write(&file, contents).unwrap();
+        let output = std::fs::OpenOptions::new().append(append).write(true).truncate(!append).open(&file).unwrap();
+        let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("csvdt"))
+            .args(arguments)
+            .stdin(std::fs::File::open(&file).unwrap())
+            .stdout(output)
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+        assert!(String::from_utf8_lossy(&output.stderr)
+                    .starts_with("csvdt: standard input is both the input and where the output is going."),
+                "{arguments:?}: {output:?}");
+        if append {
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), contents, "{arguments:?}");
+        }
+    }
+    // Another file as the output is fine.
+    std::fs::write(&file, contents).unwrap();
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("csvdt"))
+        .args(["-H", "-p", "-r1"])
+        .stdin(std::fs::File::open(&file).unwrap())
+        .stdout(std::fs::File::create(dir.join("out.csv")).unwrap())
+        .status()
+        .unwrap();
+    assert!(output.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_limits_say_the_input_file_cannot_also_be_the_output() {
     // A refusal a caller meets for the first time in the middle of a job is

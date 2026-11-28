@@ -30,11 +30,12 @@ There is no in-place mode, and a redirection is not one. A shell
 opens the redirection before csvdt is started, so 'csvdt in.csv
 > in.csv' hands over a file already emptied: the data is gone
 before csvdt has seen a byte of it, and nothing here can get it
-back. Both that and the appending form are refused by identity
-rather than by name -- device and inode on Linux and macOS,
-volume serial and file index on Windows -- so a symbolic link or
-another route to the same file is caught with them. Write
-another file and move it into place:
+back. Both that and the appending form are refused, for a named
+file and for standard input alike ('csvdt < in.csv > in.csv'),
+by identity rather than by name -- device and inode on Linux and
+macOS, volume serial and file index on Windows -- so a symbolic
+link or another route to the same file is caught with them.
+Write another file and move it into place:
 
 |    csvdt -u1 in.csv > out.csv && mv out.csv in.csv
 

@@ -250,6 +250,7 @@ pub(crate) fn reader_writer(args: ArgumentFlags) -> Result<(), Box<dyn Error>> {
     // is going to read from it at all.
     if args.input_file.is_none() {
         platform::require_readable_stdin()?;
+        platform::refuse_stdin_that_is_also_the_output()?;
     }
     let mut writer = writer_builder.from_writer(std::io::stdout());
 
