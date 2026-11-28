@@ -677,7 +677,7 @@ on printing ALL PASS and exiting 0, with nothing anywhere saying that
                   csvdt-region-carries-header))
   (test-csvdt-check (format "%s is obsolete since 1.2.0" symbol)
                     (list (nth 2 (get symbol 'byte-obsolete-variable))
-                          (string-prefix-p "Obsolete since 1.2.0, and no longer read"
+                          (string-prefix-p "Obsolete since 1.2.0; not read"
                                            (documentation-property
                                             symbol 'variable-documentation t)))
                     '("1.2.0" t)))

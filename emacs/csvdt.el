@@ -74,14 +74,9 @@ option has to be a choice."
   :group 'csvdt)
 
 (defcustom csvdt-region-carries-header t
-  "Obsolete since 1.2.0, and no longer read; removed in 2.0.
-It said whether a region run below the header was given the buffer's
-header record, so that csvdt did not take the first selected row for one.
-csvdt is now given the whole buffer with the lines selected, and under
-its header option the buffer's first record is always the header, which
-is what this did when on.  Off, it handed csvdt the first selected row as
-the header, which a run over the whole buffer cannot do and which lost
-that row."
+  "Obsolete since 1.2.0; not read, and removed in 2.0.
+csvdt is given the whole buffer with the lines selected, and its header
+option always takes the buffer's first record as the header."
   :type 'boolean
   :group 'csvdt)
 (make-obsolete-variable 'csvdt-region-carries-header
@@ -89,37 +84,32 @@ that row."
                         "1.2.0")
 
 (defcustom csvdt-header-options '("-H" "--has-header")
-  "Obsolete since 1.2.0, and no longer read; removed in 2.0.
-It named the csvdt options that say the first record is a header, for
-`csvdt-region-carries-header'.  csvdt now reads the header itself."
+  "Obsolete since 1.2.0; not read, and removed in 2.0.
+csvdt reads the header itself."
   :type '(repeat string)
   :group 'csvdt)
 (make-obsolete-variable 'csvdt-header-options
                         "csvdt reads the header itself." "1.2.0")
 
 (defcustom csvdt-single-quote-options '("--single-quote")
-  "Obsolete since 1.2.0, and no longer read; removed in 2.0.
-It named the csvdt options that make the quote character the single one,
-for finding where a record begins.  csvdt now finds that itself."
+  "Obsolete since 1.2.0; not read, and removed in 2.0.
+csvdt finds where each record begins itself."
   :type '(repeat string)
   :group 'csvdt)
 (make-obsolete-variable 'csvdt-single-quote-options
                         "csvdt finds where each record begins itself." "1.2.0")
 
 (defcustom csvdt-read-delimiter-options '("--read-delimiter")
-  "Obsolete since 1.2.0, and no longer read; removed in 2.0.
-It named the csvdt options that set the field delimiter for reading, for
-finding where a record begins.  csvdt now finds that itself."
+  "Obsolete since 1.2.0; not read, and removed in 2.0.
+csvdt finds where each record begins itself."
   :type '(repeat string)
   :group 'csvdt)
 (make-obsolete-variable 'csvdt-read-delimiter-options
                         "csvdt finds where each record begins itself." "1.2.0")
 
 (defcustom csvdt-comment-options '("--comment")
-  "Obsolete since 1.2.0, and no longer read; removed in 2.0.
-It named the csvdt options that name a comment character, under which a
-run on part of the buffer was refused.  csvdt now reads comment lines in
-a run on part of the buffer as in any other."
+  "Obsolete since 1.2.0; not read, and removed in 2.0.
+csvdt reads comment lines in a run on part of the buffer as in any other."
   :type '(repeat string)
   :group 'csvdt)
 (make-obsolete-variable 'csvdt-comment-options
