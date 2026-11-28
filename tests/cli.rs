@@ -373,7 +373,10 @@ fn messages_show_control_and_bidi_characters_in_names_escaped() {
     let output = csvdt().args(["-f", "--fill-log"]).arg(log).write_stdin("a\n").output().unwrap();
     let said = String::from_utf8(output.stderr).unwrap();
     assert!(said.contains(shown) && !said.contains('\u{1b}'), "{said:?}");
-    for tz in ["Europe/\u{1b}[31mX", "EST5\u{1b}[31m,M3", "/no/such/\u{1b}[31m"] {
+    // On Windows a TZ path is passed over for the system's zone, so it is
+    // never quoted there.
+    let path = cfg!(unix).then_some("/no/such/\u{1b}[31m");
+    for tz in ["Europe/\u{1b}[31mX", "EST5\u{1b}[31m,M3"].into_iter().chain(path) {
         let mut run = csvdt();
         let output = run.args(["-H", "-l0"]).env("TZ", tz).write_stdin("t\n2024-01-01T00:00:00Z\n").output().unwrap();
         let said = String::from_utf8(output.stderr).unwrap();
