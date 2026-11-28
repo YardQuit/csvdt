@@ -143,8 +143,10 @@ def main():
         records = [r for r in csv.reader(io.StringIO(seen, newline=""))
                    if r != []]
         want = shown_rows(records, "-H" in header, "-p" in header)
+        # Only the empty string after the last newline goes: a row whose
+        # fields are all empty is shown as an empty line, and is still a row.
         lines = peeked.split("\n")
-        while lines and lines[-1] == "":
+        if lines and lines[-1] == "":
             lines.pop()
         if not lines:
             if want:
