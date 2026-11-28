@@ -96,11 +96,33 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(problems(lock("1.0.0", "0.1.0"),
                                   lock("1.0.1", "0.1.0")), [])
 
-    def test_its_private_dependency(self):
-        # Reached through jiff as well as directly, but only ever by way of
-        # jiff-tzdb, so it is the tzdata crate's own business.
-        self.assertEqual(problems(lock("1.0.0", "0.1.0"),
-                                  lock("1.0.1", "0.1.1")), [])
+    def test_a_package_under_it_may_not_move(self):
+        # Reached only by way of jiff-tzdb, but code the build has not run
+        # before.
+        found = problems(lock("1.0.0", "0.1.0"), lock("1.0.1", "0.1.1"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("private", found[0])
+
+    def test_a_package_added_under_it_is_refused(self):
+        new = lock("1.0.1", "0.1.0").replace(
+            'dependencies = ["private"]', 'dependencies = ["private", "extra"]'
+        ) + '''
+[[package]]
+name = "extra"
+version = "0.1.0"
+checksum = "extra0.1.0"
+'''
+        found = problems(lock("1.0.0", "0.1.0"), new)
+        self.assertTrue(any("extra: absent" in line for line in found), found)
+        self.assertTrue(any("now depends on extra" in line for line in found),
+                        found)
+
+    def test_a_dependency_gained_on_a_present_package_is_refused(self):
+        new = lock("1.0.1", "0.1.0").replace(
+            'dependencies = ["private"]', 'dependencies = ["private", "serde"]')
+        found = problems(lock("1.0.0", "0.1.0"), new)
+        self.assertEqual(len(found), 1)
+        self.assertIn("now depends on serde", found[0])
 
     def test_another_crate_is_listed(self):
         found = problems(lock("1.0.0", "0.1.0"),

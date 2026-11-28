@@ -8,18 +8,19 @@ Run in a checkout whose Cargo.lock is the committed one.  It runs
 requirements in Cargo.toml allow, and then compares the lock before and after.
 A lock from a version released before the move to jiff holds chrono-tz
 instead, and that is the crate moved there.
-Only jiff-tzdb, and packages that are reachable from csvdt solely through
-jiff-tzdb, may differ.  Anything else that changed (another crate bumped,
-added or removed) means the lock moved for a reason this job was not asked to
-act on: the script lists those packages and exits 1, and the caller does not
-publish.  The change is made in the working tree only; nothing is committed.
+Only jiff-tzdb may differ, and it may not gain a dependency.  Anything else
+that changed (another crate bumped, added or removed) means the lock moved for
+a reason this job was not asked to act on: the script lists those packages and
+exits 1, and the caller does not publish.  In the older chrono-tz lock, the
+packages reachable from csvdt solely through chrono-tz may differ too.  The
+change is made in the working tree only; nothing is committed.
 
 jiff-tzdb carries the IANA database itself, compiled in as one file, and jiff
 reads it from there; jiff itself holds no zone data, so moving jiff-tzdb alone
 moves the data.  csvdt depends on it directly as well as through jiff, so its
 version is the one named in `--version`.  jiff-tzdb has no dependencies of its
-own today; the closure rule exists so that a release that gained one is not
-refused for it, while a bump of a crate csvdt also uses is.
+own, so a release that gains one, or a bump that adds any package to the lock,
+is refused: code that is new to the build is for a person to look at.
 
 With --dry-run-lock the two lock files named are compared and cargo is not run,
 which is how the rule is tested.
@@ -85,6 +86,13 @@ def tzdata_only(entries, root, crate):
     return (reachable(entries, [crate]) - others) | {crate}
 
 
+def dependency_names(entries, crate):
+    """The names the packages called CRATE depend on, in the ENTRIES."""
+    return {dep.split(" ")[0]
+            for (name, _), entry in entries.items() if name == crate
+            for dep in entry.get("dependencies", [])}
+
+
 def unexpected_changes(old, new, root="csvdt"):
     """What differs between two lock files beyond the tzdata crate.
 
@@ -92,8 +100,15 @@ def unexpected_changes(old, new, root="csvdt"):
     describing each package added, removed or moved to another version or
     checksum, leaving out the names `tzdata_only` allows.
     """
-    allowed = tzdata_only(old, root, tzdata_crate(old))
+    crate = tzdata_crate(old)
+    # Only jiff-tzdb is fixed data with nothing under it.  A package that
+    # appears or moves beneath it is code the build has not run before.
+    allowed = {crate} if crate == "jiff-tzdb" else tzdata_only(old, root, crate)
     problems = []
+    if crate == "jiff-tzdb":
+        gained = sorted(dependency_names(new, crate) - dependency_names(old, crate))
+        if gained:
+            problems.append(f"{crate} now depends on {', '.join(gained)}")
     for key in sorted(set(old) | set(new)):
         name = key[0]
         if name in allowed or old.get(key) == new.get(key):
