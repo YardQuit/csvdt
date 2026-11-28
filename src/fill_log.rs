@@ -30,7 +30,7 @@ pub(crate) fn refuse_fill_log_that_is_the_input_or_the_output(
         return Ok(());
     }
     let Some(log) = platform::path_identity(destination) else { return Ok(()) };
-    let destination = destination.display();
+    let destination = crate::shown::shown_path(destination);
 
     let input = match input_file {
         None => platform::stdin_identity(),
@@ -97,7 +97,7 @@ impl FillLog {
                         "could not open '{}' for '--fill-log': \
                          {error}. Give a path csvdt can write, or '-' for \
                          standard error",
-                        destination.display(),
+                        crate::shown::shown_path(destination),
                     ),
                 )
             })?)
@@ -166,7 +166,7 @@ impl FillLog {
 pub(crate) fn report_fill_log(rows: u64, args: &ArgumentFlags) {
     let destination = match args.fill_log.as_deref() {
         Some(path) if is_stderr(path) => "standard error".to_string(),
-        Some(path) => format!("'{}'", path.display()),
+        Some(path) => format!("'{}'", crate::shown::shown_path(path)),
         None => return,
     };
     let reference = match args.fill_mode {

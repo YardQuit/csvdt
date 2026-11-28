@@ -17,6 +17,9 @@
 - `TZ=:` means UTC for `-l`, as an empty `TZ` does, where it was
   refused, and a refusal quotes `TZ` as it was set rather than without
   its leading colons. Only one leading colon is taken off.
+- Messages that quote a file name, a directory or a `TZ` value show its
+  control characters and bidi marks escaped, as `--peek` shows a field's,
+  so a crafted name cannot run escape sequences on the terminal.
 - The header is not a record taken by `--lines`: a selection of header
   lines alone says it took no record, and a header over several lines no
   longer makes the note say the selection was widened.

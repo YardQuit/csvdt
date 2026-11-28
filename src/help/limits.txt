@@ -343,7 +343,7 @@ terminal escape sequence in the input reaches the output, and
 any terminal it is shown on; a field beginning =, +, - or @ is
 taken for a formula by a spreadsheet that opens the file. Only
 --peek, which writes to a terminal, shows control characters by
-code point.
+code point, as do messages that quote a file name or TZ.
 
 LINUX IS THE INTENDED PLATFORM
 macOS and Windows are supported on a best-effort basis. All

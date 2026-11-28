@@ -779,7 +779,8 @@ Output is not sanitised. A field is written as it was read, so a control
 character or a terminal escape sequence in the input reaches the output and
 any terminal that shows it, and a field beginning `=`, `+`, `-` or `@` is
 taken for a formula by a spreadsheet that opens the file. `--peek` alone,
-which writes to a terminal, shows control characters by code point.
+which writes to a terminal, shows control characters by code point, as do
+messages on stderr that quote a file name or `TZ`.
 
 ## Building from source
 

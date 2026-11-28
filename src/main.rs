@@ -11,6 +11,7 @@ mod peek;
 mod platform;
 mod report;
 mod selection;
+mod shown;
 mod spool;
 mod timestamp;
 mod zone;

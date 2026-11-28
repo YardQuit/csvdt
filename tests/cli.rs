@@ -357,6 +357,31 @@ fn peek_shows_control_and_bidi_characters_by_code_point() {
         .stdout("0                    1           2\n\\u{1b}]0;title\\u{7}  a\\u{202e}b  c\\u{7f}\n");
 }
 
+/// A file name or a TZ value quoted in a message goes to a terminal too, and
+/// may come from anywhere, so its control and bidi characters are escaped
+/// in the same way. A backslash stays single, as a Windows path is written.
+#[test]
+fn messages_show_control_and_bidi_characters_in_names_escaped() {
+    let dir = scratch_dir("messages_show_control_and_bidi_characters_in_names_escaped");
+    let name = "in\u{1b}]0;title\u{7}\nx\u{202e}\\y.csv";
+    let shown = "in\\u{1b}]0;title\\u{7}\\nx\\u{202e}\\y.csv";
+    let output = csvdt().arg(dir.join(name)).output().unwrap();
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(said.contains(shown), "{said}");
+    assert!(!said.contains('\u{1b}') && !said.contains('\u{202e}'), "{said:?}");
+    let log = dir.join("no-such-dir").join(name);
+    let output = csvdt().args(["-f", "--fill-log"]).arg(log).write_stdin("a\n").output().unwrap();
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(said.contains(shown) && !said.contains('\u{1b}'), "{said:?}");
+    for tz in ["Europe/\u{1b}[31mX", "EST5\u{1b}[31m,M3", "/no/such/\u{1b}[31m"] {
+        let mut run = csvdt();
+        let output = run.args(["-H", "-l0"]).env("TZ", tz).write_stdin("t\n2024-01-01T00:00:00Z\n").output().unwrap();
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(said.contains("\\u{1b}[31m") && !said.contains('\u{1b}'), "{tz:?}: {said:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// '-' as FILE is standard input, exactly as leaving FILE out is: the
 /// conversion, the spool -f=widest makes of a pipe, and the refusal of a
 /// fill log that is the input. A file named '-' is still reached as ./-.

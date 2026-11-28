@@ -218,7 +218,7 @@ pub(crate) fn refuse_input_that_is_also_the_output(
     if !regular || read_from.is_none() || read_from != stdout_identity() {
         return Ok(());
     }
-    let path = path.display();
+    let path = crate::shown::shown_path(path);
     Err(Box::new(std::io::Error::new(
         std::io::ErrorKind::InvalidInput,
         format!("'{path}' is both the input and where the output is going. \

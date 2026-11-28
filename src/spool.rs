@@ -245,7 +245,7 @@ pub(crate) fn spool(mut input: impl std::io::Read) -> Result<TempSpool, Box<dyn 
                     return Err(format!(
                         "could not copy the input to '{}', which \
                          '--flexible=widest' reads twice: {}",
-                        spool.path.display(), error).into());
+                        crate::shown::shown_path(&spool.path), error).into());
                 }
                 return Ok(spool);
             }
@@ -257,7 +257,7 @@ pub(crate) fn spool(mut input: impl std::io::Read) -> Result<TempSpool, Box<dyn 
                  in {}: {}. That mode reads its input twice, and a pipe \
                  cannot be rewound, so it needs one. Set {} to a \
                  directory csvdt can write.",
-                directory.display(), error, TEMP_DIRECTORY_VARIABLE).into()),
+                crate::shown::shown_path(&directory), error, TEMP_DIRECTORY_VARIABLE).into()),
         }
     }
 
@@ -267,7 +267,7 @@ pub(crate) fn spool(mut input: impl std::io::Read) -> Result<TempSpool, Box<dyn 
          input twice, and a pipe cannot be rewound, so it needs one. Set {} \
          to a directory csvdt can write, or clear the stale 'csvdt-widest-*' \
          files out of that one.",
-        directory.display(),
+        crate::shown::shown_path(&directory),
         refusal
             .map(|error| error.to_string())
             .unwrap_or_else(|| "no reason given".to_string()),

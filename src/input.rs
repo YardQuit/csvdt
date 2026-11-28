@@ -471,13 +471,13 @@ pub(crate) fn is_rereadable(path: &std::path::Path) -> bool {
 pub(crate) fn open_input(path: &std::path::Path) -> Result<std::fs::File, Box<dyn Error>> {
     let named = |error: std::io::Error| -> Box<dyn Error> {
         Box::new(std::io::Error::new(
-            error.kind(), format!("cannot read '{}': {error}", path.display())))
+            error.kind(), format!("cannot read '{}': {error}", crate::shown::shown_path(path))))
     };
 
     let a_directory = || -> Box<dyn Error> {
         Box::new(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!("cannot read '{}': it is a directory, not a file", path.display())))
+            format!("cannot read '{}': it is a directory, not a file", crate::shown::shown_path(path))))
     };
 
     match std::fs::File::open(path) {

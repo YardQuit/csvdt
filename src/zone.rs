@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use jiff::tz::TimeZone;
+use crate::shown::shown;
 
 /// Whether a TZ value spells POSIX rules rather than naming a zone. POSIX
 /// writes an abbreviation of three or more letters, or a bracketed form like
@@ -91,29 +92,29 @@ pub(crate) fn zone_from_tz(name: &str, set: &str) -> Result<TimeZone, Box<dyn Er
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(refusal(format!(
                 "TZ names the file '{}', which does not exist. '--local' would \
                  otherwise have reported UTC as though it were the zone that \
-                 file holds. Check the path, or set TZ to a zone name", name))),
+                 file holds. Check the path, or set TZ to a zone name", shown(name)))),
             Ok(about) if !about.is_file() => return Err(refusal(format!(
                 "TZ names '{}', which exists but is not a regular file, so it \
                  holds no zone. '--local' would otherwise have reported UTC as \
                  though it were the zone that path holds. Check the path, or \
-                 set TZ to a zone name", name))),
+                 set TZ to a zone name", shown(name)))),
             _ => {}
         }
         return zone_file(name).map_err(|error| refusal(format!(
             "TZ names the file '{}', which is not a zone file this build can \
-             read ({}). Check the path, or set TZ to a zone name", name, error)));
+             read ({}). Check the path, or set TZ to a zone name", shown(name), shown(&error.to_string()))));
     }
     if is_posix_tz_rule(name) {
         return TimeZone::posix(name).map_err(|error| refusal(format!(
             "TZ holds the POSIX rules '{}', which cannot be read ({}). Correct \
              the rules, name the zone instead, or use '--offset' for a fixed \
-             offset", name, error)));
+             offset", shown(name), shown(&error.to_string()))));
     }
     Err(refusal(format!(
         "TZ is set to '{}', which is not a zone in the IANA database built \
          into this binary (tzdata {}). '--local' would otherwise have reported \
          UTC as though it were that zone. Check the spelling, or use a newer \
-         build if the zone is newer than this one", set, jiff_tzdb::VERSION)))
+         build if the zone is newer than this one", shown(set), jiff_tzdb::VERSION)))
 }
 
 /// The zone the platform is configured for, when TZ is unset.
@@ -137,7 +138,7 @@ pub(crate) fn system_zone() -> Result<TimeZone, Box<dyn Error>> {
                  '--local' would otherwise have reported UTC as though it were \
                  that zone. Use a newer build if the zone is newer than this \
                  one, or set TZ to a zone this build knows",
-                name, jiff_tzdb::VERSION)))
+                shown(&name), jiff_tzdb::VERSION)))
         }),
         Err(_) if cfg!(unix) => Ok(zone_file("/etc/localtime").unwrap_or(TimeZone::UTC)),
         Err(_) => Ok(TimeZone::UTC),
