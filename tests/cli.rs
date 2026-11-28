@@ -385,6 +385,26 @@ fn messages_show_control_and_bidi_characters_in_names_escaped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An option's value quoted back in a refusal comes from the command line,
+/// which a script may have filled from anywhere, so its control and bidi
+/// characters are escaped as a file name's are.
+#[test]
+fn refusals_show_control_and_bidi_characters_in_option_values_escaped() {
+    for (args, shown) in [
+        (vec!["-u\u{1b}[31m"], "'--utc' was given \"\\u{1b}[31m\""),
+        (vec!["-d1,\u{202e}2"], "'--duration' was given \"1,\\u{202e}2\""),
+        (vec!["-u0", "--lines=1\u{1b}]0;t\u{7}"], "'--lines' was given \"1\\u{1b}]0;t\\u{7}\""),
+        (vec!["-u0", "--comment=a\u{9b}"], "but got \"a\\u{9b}\""),
+        (vec!["-u0", "--read-delimiter=\u{202e}"], "but got '\\u{202e}'"),
+        (vec!["-u0", "--read-delimiter=\u{1b}", "--comment=\u{1b}"], "'--comment' was given '\\u{1b}'"),
+    ] {
+        let output = csvdt().args(&args).write_stdin("a\n").output().unwrap();
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(said.contains(shown), "{args:?}: {said:?}");
+        assert!(!said.contains(['\u{1b}', '\u{7}', '\u{9b}', '\u{202e}']), "{args:?}: {said:?}");
+    }
+}
+
 /// '-' as FILE is standard input, exactly as leaving FILE out is: the
 /// conversion, the spool -f=widest makes of a pipe, and the refusal of a
 /// fill log that is the input. A file named '-' is still reached as ./-.

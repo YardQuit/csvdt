@@ -780,7 +780,9 @@ character or a terminal escape sequence in the input reaches the output and
 any terminal that shows it, and a field beginning `=`, `+`, `-` or `@` is
 taken for a formula by a spreadsheet that opens the file. `--peek` alone,
 which writes to a terminal, shows control characters by code point, as do
-messages on stderr that quote a file name or `TZ`.
+messages on stderr that quote a file name, `TZ` or an option's value. The
+option parser's own messages, for an option it does not know or a value not
+among an option's choices, quote the value as it was given.
 
 ## Building from source
 

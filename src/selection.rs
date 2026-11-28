@@ -1,6 +1,7 @@
 //! --lines: running on some lines of the input rather than all of them.
 
 use std::error::Error;
+use crate::shown::shown;
 
 /// The lines '--lines' names, as ranges of physical line numbers counted from
 /// 1, in order, with ranges that overlap or meet joined into one.
@@ -56,14 +57,15 @@ fn parse_range(part: &str, whole: &str) -> Result<(u64, u64), Box<dyn Error>> {
     };
     if first > last {
         return Err(refusal(format!(
-            "was given \"{whole}\", where {first}-{last} runs backwards. Write a \
-             range first line first, as {last}-{first}.")));
+            "was given \"{}\", where {first}-{last} runs backwards. Write a \
+             range first line first, as {last}-{first}.", shown(whole))));
     }
     Ok((first, last))
 }
 
 /// Reads one line number of a '--lines' value WHOLE.
 fn parse_line(text: &str, whole: &str) -> Result<u64, Box<dyn Error>> {
+    let whole = shown(whole);
     let detail = if text.is_empty() {
         format!("was given \"{whole}\", which leaves a line number empty. A stray \
                  comma or dash does that, as in \"3,\" or \"3-\", and so does an \

@@ -24,6 +24,9 @@
 - Messages that quote a file name, a directory or a `TZ` value show its
   control characters and bidi marks escaped, as `--peek` shows a field's,
   so a crafted name cannot run escape sequences on the terminal.
+- Refusals that quote an option's value, such as a column number, a
+  `--lines` value, a delimiter or a `--comment` character, show its
+  control characters and bidi marks escaped in the same way.
 - Standard input that is the file standard output goes to, as in
   `csvdt < f > f` or `csvdt - < f >> f`, is refused with status 1, as a
   named input file already was. It emptied the file without a word, or

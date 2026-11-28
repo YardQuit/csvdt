@@ -1,6 +1,7 @@
 //! The command line: the options, their help, and the flags a run is given.
 
 use std::error::Error;
+use crate::shown::shown;
 use jiff::tz::{Offset, TimeZone};
 use clap::builder::PossibleValue;
 use clap::crate_version;
@@ -236,7 +237,7 @@ pub(crate) fn parse_single_ascii_char(option: &str, value: &str) -> Result<char,
         (Some(character), None) => Err(invalid(format!(
             "'{}' expects an ASCII character, but got '{}'; the CSV reader \
              and writer work in bytes, so a multi-byte character cannot be \
-             used as a {}", option, character,
+             used as a {}", option, shown(character.encode_utf8(&mut [0; 4])),
             // The message serves three options, and --comment's character
             // is not a delimiter.
             if option == "--comment" { "comment character" }
@@ -246,7 +247,7 @@ pub(crate) fn parse_single_ascii_char(option: &str, value: &str) -> Result<char,
              variable. Give the character you meant, or leave the option out \
              to keep the default", option))),
         _ => Err(invalid(format!(
-            "'{}' expects a single character, but got \"{}\"", option, value))),
+            "'{}' expects a single character, but got \"{}\"", option, shown(value)))),
     }
 }
 
@@ -262,6 +263,7 @@ pub(crate) fn invalid_column(option: &str, value: &str, signed: bool) -> Box<dyn
 /// message quotes: -d's "1,0," reported as "0," would show a value nobody
 /// typed. The explanation still comes from the part that failed.
 pub(crate) fn invalid_column_of(option: &str, value: &str, whole: &str, signed: bool) -> Box<dyn Error> {
+    let whole = shown(whole);
     let detail = if value.is_empty() && whole.is_empty() {
         "was given an empty column number. A stray comma leaves one empty, as \
          in \"1,\" or \"0,,2\", and so does an unset shell variable.".to_string()
@@ -384,7 +386,7 @@ pub(crate) fn parse_offset(value: &str) -> Result<Offset, Box<dyn Error>> {
         return Err(Box::new(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!("'--offset' target {} is not a real UTC offset; \
-                     they run from -12:00 to +14:00", value))));
+                     they run from -12:00 to +14:00", shown(value)))));
     }
 
     Offset::from_seconds(seconds).map_err(|_| malformed())
@@ -1361,7 +1363,7 @@ pub(crate) fn describe_character(character: char) -> String {
         '\'' => "a single quote".to_string(),
         '"' => "a double quote".to_string(),
         ' ' => "a space".to_string(),
-        _ => format!("'{character}'"),
+        _ => format!("'{}'", shown(character.encode_utf8(&mut [0; 4]))),
     }
 }
 
