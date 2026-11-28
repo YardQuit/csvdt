@@ -9461,6 +9461,23 @@ fn lines_inside_a_quoted_field_belong_to_its_record() {
     assert_eq!(err, "csvdt: '--lines' widened to whole records, taking lines 2-5\n");
 }
 
+/// A byte-order mark is not part of the first line: a comment or a blank
+/// line after it is still skipped, and the record below it is on line 2.
+#[test]
+fn lines_after_a_byte_order_mark_are_counted_from_the_line_it_starts() {
+    for input in ["\u{feff}# c\n1,2\n3,4\n", "\u{feff}\n1,2\n3,4\n", "\u{feff}\r\n1,2\r\n3,4\r\n"] {
+        let (out, err) = run_lines(&["--comment", "#", "--lines", "1"], input, 0);
+        assert_eq!(out, "", "{input:?}");
+        assert!(err.contains("took no record"), "{input:?}: {err}");
+        let (out, _) = run_lines(&["--comment", "#", "--lines", "2"], input, 0);
+        assert_eq!(out, "1,2\n", "{input:?}");
+        let output = csvdt().args(["--comment", "#", "-f=widest", "--fill-log", "-"])
+            .write_stdin(input.replace("1,2", "1")).output().unwrap();
+        let log = String::from_utf8(output.stderr).unwrap();
+        assert!(log.contains("\n2,0,1,2,-1,padded\n"), "{input:?}: {log}");
+    }
+}
+
 /// CRLF lines count as LF ones do.
 #[test]
 fn lines_counts_crlf_lines_as_lf_ones() {

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A comment or blank line straight after a byte-order mark is skipped as
+  line 1, so `--lines`, the fill log and messages give the next record
+  line 2.
+
 ## 1.2.0
 
 `--lines RANGES` converts only the records on the lines named, for example

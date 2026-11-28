@@ -141,10 +141,20 @@ impl<R: std::io::Read> std::io::Read for CountLines<R> {
                 None => break,
             }
         }
+        // The CSV reader passes over a byte-order mark at the very start, so
+        // whether the first line is skipped is a question about the byte after it.
+        if lines.offset == 0 && bytes.starts_with(BYTE_ORDER_MARK) {
+            let after = bytes.get(BYTE_ORDER_MARK.len()).copied().unwrap_or(b'\n');
+            lines.starts[0].1 = after;
+        }
         lines.offset += count as u64;
         Ok(count)
     }
 }
+
+/// The UTF-8 byte-order mark, which the CSV reader drops from the start of
+/// its input.
+const BYTE_ORDER_MARK: &[u8] = b"\xef\xbb\xbf";
 
 /// Where the first '\n' in BYTES is. Eight bytes are tested at a time, since
 /// every byte of the input passes through here and a line is about a hundred
