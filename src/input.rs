@@ -565,17 +565,17 @@ pub(crate) fn open_input(path: &std::path::Path) -> Result<std::fs::File, Box<dy
     }
 }
 
-/// Counts the fields of the widest record in the file, so a following pass can
+/// Counts the fields of the widest record in INPUT, so a following pass can
 /// pad every row out to it. Reads with has_headers(false) so the header line is
 /// measured too, it may itself be the short one.
 ///
 /// Uses ByteRecord rather than StringRecord: counting fields needs no text, so
 /// this pass does no UTF-8 validation and leaves reporting a bad encoding to the
 /// real pass, which can point at it properly.
-pub(crate) fn scan_widest_record(args: &ArgumentFlags, path: &std::path::Path) -> Result<usize, Box<dyn Error>> {
+pub(crate) fn scan_widest_record(args: &ArgumentFlags, input: impl std::io::Read) -> Result<usize, Box<dyn Error>> {
     let mut builder = configure_reader(args);
     builder.flexible(true);
-    let mut reader = every_record(builder, end_in_newline(reject_utf16(open_input(path)?)?, args));
+    let mut reader = every_record(builder, end_in_newline(reject_utf16(input)?, args));
 
     let mut record = csv::ByteRecord::new();
     let mut widest = 0;

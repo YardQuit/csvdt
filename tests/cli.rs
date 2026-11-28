@@ -5361,8 +5361,8 @@ fn flexible_widest_is_idempotent() {
 
 #[test]
 fn flexible_widest_leaves_no_temporary_file_behind() {
-    // The spool is removed by its Drop, so a run must not litter the temp
-    // directory: on success or on failure. Each run gets a private TMPDIR so
+    // The spool has no name once it is made, so a run must not litter the
+    // temp directory: on success or on failure. Each run gets a private TMPDIR so
     // this cannot see, or be confused by, a spool belonging to another test
     // running at the same time.
     let count_in = |dir: &std::path::Path| {
@@ -7231,78 +7231,85 @@ fn widest_cannot_be_locked_out_by_names_planted_for_its_pid() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
+/// The files a running process holds open whose path names a
+/// '--flexible=widest' spool, as the paths /proc gives for them: a name the
+/// directory no longer holds ends in " (deleted)".
+#[cfg(target_os = "linux")]
+fn spools_held_by(pid: u32) -> Vec<(std::path::PathBuf, String)> {
+    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { return Vec::new() };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let target = std::fs::read_link(entry.path()).ok()?.to_string_lossy().into_owned();
+            target.contains("csvdt-widest-").then(|| (entry.path(), target))
+        })
+        .collect()
+}
+
+/// Makes a fifo at FIFO and writes BYTES into it from a thread, then holds
+/// it open until the sender returned is dropped, so a run reading it cannot
+/// reach the end of its input before then. The receiver returned hears once
+/// the whole of BYTES has gone into the fifo.
 #[cfg(unix)]
+fn held_fifo(
+    fifo: &std::path::Path,
+    bytes: Vec<u8>,
+) -> (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>, std::thread::JoinHandle<()>) {
+    let status = std::process::Command::new("mkfifo").arg(fifo).status().unwrap();
+    assert!(status.success(), "could not create a fifo to test with");
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (written, heard) = std::sync::mpsc::channel::<()>();
+    let fifo = fifo.to_path_buf();
+    let writer = std::thread::spawn(move || {
+        use std::io::Write;
+        let mut handle = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+        if handle.write_all(&bytes).is_ok() && handle.flush().is_ok() {
+            let _ = written.send(());
+        }
+        let _ = released.recv();
+    });
+    (release, heard, writer)
+}
+
+/// The spool holds the whole input. Created with the default permissions it
+/// came out 0644 under the usual umask, which published the input, often a
+/// log, to every account on the machine for as long as it had a name. Its
+/// name is gone at once now, but it is still made with one first. Asked of
+/// the open file through /proc, since there is nothing in the directory to
+/// ask.
+#[test]
+#[cfg(target_os = "linux")]
 fn widest_spool_is_readable_only_by_the_user_who_ran_it() {
-    // The spool holds the whole input, in a directory every account on the
-    // machine can read. Created with the default permissions it came out
-    // 0644 under the usual umask, which published the input, often a log,
-    // to all of them for as long as the run lasted.
     use std::os::unix::fs::PermissionsExt;
 
     let dir = scratch_dir("widest_spool_is_readable_only_by_the_user_who_ran_it");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let fifo = dir.join("input.csv");
-
-    // Holds the fifo open after writing, so the copy cannot finish and the
-    // spool is still there to be looked at until this test has looked,
-    // rather than for a fixed time. A fixed sleep shorter than the search
-    // below allows leaves a window for a loaded machine to stall in: the run
-    // finishes, the spool is cleaned up the ordinary way, and the search
-    // finds nothing to read a mode from.
-    let (release, released) = std::sync::mpsc::channel::<()>();
-    let writer = {
-        let fifo = fifo.clone();
-        let status = std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
-        assert!(status.success(), "could not create a fifo to test with");
-        std::thread::spawn(move || {
-            use std::io::Write;
-            let mut handle = std::fs::OpenOptions::new()
-                .write(true)
-                .open(&fifo)
-                .unwrap();
-            handle.write_all(b"a,b\n0,1,2,3\n0\n").unwrap();
-            handle.flush().unwrap();
-            let _ = released.recv();
-        })
-    };
-
+    // Larger than any pipe holds, so once it is all written the run has read
+    // most of it, and so has made its spool.
+    let (release, written, writer) = held_fifo(&fifo, b"a,b\n0,1,2,3\n".repeat(400_000));
     let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("csvdt"))
         .args(["-H", "-p", "-f=widest"])
         .arg(&fifo)
         .env("TMPDIR", &dir)
-        .stdout(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
-
-    let mut mode = None;
-    for _ in 0..600 {
-        let spool = std::fs::read_dir(&dir)
-            .unwrap()
-            .filter_map(|entry| entry.ok())
-            .find(|entry| entry.file_name().to_string_lossy().starts_with("csvdt-"));
-        if let Some(spool) = spool {
-            mode = Some(spool.metadata().unwrap().permissions().mode() & 0o777);
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-
-    // Only now may the input end, and the run with it.
+    let reached = written.recv().is_ok();
+    let held = spools_held_by(child.id());
+    let modes: Vec<u32> = held
+        .iter()
+        .map(|(fd, _)| std::fs::metadata(fd).unwrap().permissions().mode() & 0o777)
+        .collect();
     drop(release);
     let _ = writer.join();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
 
-    assert_eq!(
-        mode,
-        Some(0o600),
-        "the spool should be readable by its owner only",
-    );
+    assert!(reached, "the run stopped reading its input");
+    assert!(!modes.is_empty(), "the run held no spool: {held:?}");
+    assert!(modes.iter().all(|&mode| mode == 0o600), "the spool should be readable by its owner only: {modes:?}");
 }
 
 #[test]
@@ -7344,118 +7351,54 @@ fn the_documented_exit_statuses_are_what_a_caller_actually_gets() {
     csvdt().args(["-a", "1,1"]).assert().code(100);
 }
 
+/// No signal leaves the '--flexible=widest' spool behind, not even SIGKILL,
+/// which no program can catch: its name is removed as soon as it is made,
+/// and the run reads it through the handle it holds. Each signal is sent
+/// while the copy is under way, which is the long part of a long run and the
+/// likeliest moment for one to arrive, and the run dies of that signal.
 #[test]
 #[cfg(unix)]
-fn a_signal_removes_the_widest_spool_rather_than_leaving_it() {
-    // Drop covers every ending Rust knows about, but a signal is not one of
-    // them: the process stops where it stands and no destructor runs. So
-    // Ctrl-C during the copy, or the SIGTERM a scheduler sends when a run
-    // overruns, would leave the spool holding the whole input behind, with
-    // nothing to come back for it. The copy is the long part of the run, which is
-    // exactly when someone reaches for Ctrl-C.
-    //
-    // This test signals the moment the spool appears, which makes it the
-    // sharpest prober of the gap between the file existing and the handler
-    // knowing its name: a signal landing there would take the default action
-    // and leave the copy behind. The two steps are done under a held signal
-    // mask, so a signal cannot arrive between them, and the test stays green
-    // when that gap is widened to fifty milliseconds.
+fn no_signal_leaves_the_widest_spool_behind() {
     use std::os::unix::process::ExitStatusExt;
 
-    let dir = scratch_dir("a_signal_removes_the_widest_spool_rather_than_leaving_it");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let fifo = dir.join("input.csv");
-
-    // Held open after writing so the copy cannot finish on its own and the
-    // spool is certainly still there when the signal arrives.
-    //
-    // Held until this test says so rather than for a fixed few seconds. A
-    // fixed sleep shorter than the wait for the spool below would let a
-    // loaded machine close the fifo early, so the copy would reach the end of
-    // its input and the run would finish of its own accord before the signal
-    // was sent. Depending on where the stall landed, the spool would then be
-    // gone or the status would carry no signal, and either would look like
-    // the handler misbehaving.
-    //
-    // The channel rules that out by construction: no duration anywhere,
-    // and the input cannot end until the signal has been sent and the child
-    // reaped. If this test panics first, the sender drops with it, the
-    // receive fails rather than blocking, and the thread still ends.
-    let (release, released) = std::sync::mpsc::channel::<()>();
-    let writer = {
-        let fifo = fifo.clone();
-        let status = std::process::Command::new("mkfifo")
+    for signal in [libc::SIGKILL, libc::SIGINT, libc::SIGTERM] {
+        let dir = scratch_dir("no_signal_leaves_the_widest_spool_behind").join(signal.to_string());
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("input.csv");
+        // Larger than any pipe holds, so once it is all written the run has
+        // read most of it into its spool, and the copy waits on the rest.
+        let (release, written, writer) = held_fifo(&fifo, b"a,b\n0,1,2,3\n".repeat(400_000));
+        let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("csvdt"))
+            .args(["-H", "-p", "-f=widest"])
             .arg(&fifo)
-            .status()
+            .env("TMPDIR", &dir)
+            .stdout(std::process::Stdio::null())
+            .spawn()
             .unwrap();
-        assert!(status.success(), "could not create a fifo to test with");
-        std::thread::spawn(move || {
-            use std::io::Write;
-            let mut handle = std::fs::OpenOptions::new()
-                .write(true)
-                .open(&fifo)
-                .unwrap();
-            let _ = handle.write_all(b"a,b\n0,1,2,3\n0\n");
-            let _ = handle.flush();
-            let _ = released.recv();
-        })
-    };
-
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("csvdt"))
-        .args(["-H", "-p", "-f=widest"])
-        .arg(&fifo)
-        .env("TMPDIR", &dir)
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-
-    // Waited for rather than slept past, so a loaded machine cannot turn this
-    // into a test that signals before there is anything to remove. The wait
-    // can be as long as it needs to be now that nothing else is on a clock:
-    // the input stays open until the signal has been sent, whenever that is.
-    let mut spool = None;
-    for _ in 0..600 {
-        spool = std::fs::read_dir(&dir)
+        let reached = written.recv().is_ok();
+        #[cfg(target_os = "linux")]
+        let held = spools_held_by(child.id());
+        // SAFETY: the pid is this test's own child, which has not been waited for.
+        unsafe { libc::kill(child.id() as libc::pid_t, signal) };
+        let status = child.wait().unwrap();
+        drop(release);
+        let _ = writer.join();
+        let left: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
-            .filter_map(|entry| entry.ok())
-            .find(|entry| entry.file_name().to_string_lossy().starts_with("csvdt-"))
-            .map(|entry| entry.path());
-        if spool.is_some() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .filter(|name| name.to_string_lossy().starts_with("csvdt-"))
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(reached, "signal {signal}: the run stopped reading its input");
+        assert!(left.is_empty(), "signal {signal}: the spool was left behind: {left:?}");
+        #[cfg(target_os = "linux")]
+        assert!(held.len() == 1 && held[0].1.ends_with(" (deleted)"),
+                "signal {signal}: the run should hold one spool with no name: {held:?}");
+        assert_eq!(status.signal(), Some(signal), "the run should die of the signal it was sent");
     }
-    let spool = spool.expect(
-        "no spool appeared in twelve seconds, so the run never reached the \
-         copy this test is about",
-    );
-
-    // SAFETY: the pid is this test's own child, which has not been waited for.
-    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGINT) };
-    let status = child.wait().unwrap();
-
-    let left_behind = spool.exists();
-    // Only now may the input end. Everything this test asks about has
-    // already happened, so the run cannot finish on its own instead.
-    drop(release);
-    let _ = writer.join();
-    let _ = std::fs::remove_dir_all(&dir);
-
-    assert!(
-        !left_behind,
-        "the spool was left behind at {}",
-        spool.display(),
-    );
-    // And the run still ends of the signal it was sent rather than of
-    // anything the handler decided, so a caller's shell reports it as it
-    // always has: 130 for Ctrl-C, and a wait status that still says
-    // "interrupted" to anything reading one.
-    assert_eq!(
-        status.signal(),
-        Some(libc::SIGINT),
-        "the run should still die of the signal it was sent",
-    );
 }
 
 #[test]

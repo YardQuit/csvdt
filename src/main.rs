@@ -273,29 +273,25 @@ pub(crate) fn reader_writer(args: ArgumentFlags) -> Result<(), Box<dyn Error>> {
     };
 
     // A named input that cannot be read twice is spooled just as standard
-    // input is. Only Widest reads twice, so nothing else pays for this. Held
-    // until the end of the run, when its Drop removes the temporary file; the
-    // run reads the spool by its path, which is kept as the operating system
-    // gave it rather than made into text, so a temporary directory whose name
-    // is not UTF-8 works as well as any other.
+    // input is. Only Widest reads twice, so nothing else pays for this. Both
+    // passes read the spool through the handle it was made with, so it needs
+    // no name in the temporary directory.
     let spooled = match (&args.input_file, args.fill_mode) {
         (Some(path), FillMode::Widest) if !is_rereadable(path) => Some(spool(open_input(path)?)?),
         (None, FillMode::Widest) => Some(spool(std::io::stdin())?),
         _ => None,
     };
-    let source = spooled
-        .as_ref()
-        .map(|spool| spool.path.as_path())
-        .or(args.input_file.as_deref());
 
-    let scanned_width = match (source, args.fill_mode) {
-        (Some(path), FillMode::Widest) => Some(scan_widest_record(&args, path)?),
+    let scanned_width = match (&spooled, args.input_file.as_deref(), args.fill_mode) {
+        (Some(spool), _, _) => Some(scan_widest_record(&args, spool.rewound()?)?),
+        (None, Some(path), FillMode::Widest) => Some(scan_widest_record(&args, open_input(path)?)?),
         _ => None,
     };
 
-    let input: Box<dyn std::io::Read> = match source {
-        None => Box::new(std::io::stdin()),
-        Some(path) => {
+    let input: Box<dyn std::io::Read> = match (&spooled, args.input_file.as_deref()) {
+        (Some(spool), _) => Box::new(spool.rewound()?),
+        (None, None) => Box::new(std::io::stdin()),
+        (None, Some(path)) => {
             let file = match open_input(path) {
                 Ok(file) => file,
                 Err(err) => {

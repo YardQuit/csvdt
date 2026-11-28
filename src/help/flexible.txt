@@ -22,18 +22,12 @@ optional mode, attached with '=':
 
 Both filling modes produce valid, rectangular CSV. With
 'widest', input arriving on a pipe is copied to a temporary file
-first, since standard input cannot be rewound; the file is
-removed again when the run ends, including if it fails, and
-including when Ctrl-C or a scheduler's SIGTERM ends it partway
-through -- the copy is the long part of a long run, so that is
-when someone is likeliest to stop it.
-
-The run then ends of that signal as it always did, exit 130 for
-Ctrl-C and the rest. What no program can catch is SIGKILL, and
-nothing survives the power going out, so a spool can still be
-left behind by those: it is in the temporary directory under a
-name beginning csvdt-widest-, safe to delete, and the machine's
-own cleaning of that directory will take it eventually.
+first, since standard input cannot be rewound. Its name is
+removed as soon as it is made, and the run reads it through the
+handle it already holds, so nothing is left in the temporary
+directory however the run ends: an error, Ctrl-C, SIGKILL or
+SIGQUIT alike. On Windows the file is deleted when the run lets
+go of it, which the system does for a run that is killed too.
 
 'widest' pads every row to the widest record in the file, so
 one stray row thousands of fields wide makes every row that

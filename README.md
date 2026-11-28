@@ -374,16 +374,18 @@ also a named input that isn't a regular file: a fifo, or the pipe that process
 substitution puts behind a filename in `csvdt -f=widest <(...)`. A symlink is
 followed, so what matters is what it resolves to. A regular file is read twice
 directly, since copying it would double the cost for nothing. The temporary
-file is removed when the run ends, including on failure. It is readable by its
-owner alone, and created only at a name nothing holds already; the temporary
-directory is shared with every other account on the machine, and a symlink left
-there would otherwise have csvdt write the input through it. The counting pass
-finishes before the first byte of output, so a run that fails while counting
-writes nothing at all, but once the second pass starts writing it writes as it
-reads, so a run that fails partway has already sent every row it reached. What
-you have then is valid rectangular CSV that stops early, told from a finished
-run only by the exit status. It costs roughly one extra read, about 50% over a
-single pass on a 22 MB file.
+file's name is removed as soon as it is made, and the run reads it through the
+handle it holds, so nothing is left behind however the run ends, `SIGKILL`
+included; on Windows the file is deleted when the run lets go of it. It is
+readable by its owner alone, and created only at a name nothing holds already;
+the temporary directory is shared with every other account on the machine, and a
+symlink left there would otherwise have csvdt write the input through it. The
+counting pass finishes before the first byte of output, so a run that fails
+while counting writes nothing at all, but once the second pass starts writing it
+writes as it reads, so a run that fails partway has already sent every row it
+reached. What you have then is valid rectangular CSV that stops early, told from
+a finished run only by the exit status. It costs roughly one extra read, about
+50% over a single pass on a 22 MB file.
 
 Note that both filling modes **add fields that were not in the input**, and they
 are indistinguishable from empty fields the source really had, so a filled file

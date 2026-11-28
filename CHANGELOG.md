@@ -27,6 +27,11 @@
 - Refusals that quote an option's value, such as a column number, a
   `--lines` value, a delimiter or a `--comment` character, show its
   control characters and bidi marks escaped in the same way.
+- The temporary file `--flexible=widest` copies a pipe into loses its name
+  as soon as it is made, and is read through the open handle, so SIGKILL
+  and SIGQUIT leave nothing behind either. On Windows it is opened to be
+  deleted on close. The signal handler that removed it is gone, and
+  Ctrl-C, SIGTERM and SIGHUP end the run as they do any other.
 - Standard input that is the file standard output goes to, as in
   `csvdt < f > f` or `csvdt - < f >> f`, is refused with status 1, as a
   named input file already was. It emptied the file without a word, or
