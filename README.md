@@ -748,7 +748,10 @@ packages, in
 ## Piping
 
 Without a file argument, or with `-` in its place, csvdt reads standard
-input; a file that is really named `-` is reached as `./-`.
+input; a file that is really named `-` is reached as `./-`. Standard input
+that is the file standard output goes to, as in `csvdt < f > f` or
+`csvdt < f >> f`, is refused with status 1, as a named input is: by then the
+shell has already emptied the file or would feed csvdt its own output.
 
 `csvdt file | head` closes the pipe as soon as it has what it wants, and that
 is not an error: csvdt stops and exits 0, saying nothing. Any other write

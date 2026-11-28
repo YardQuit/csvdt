@@ -113,10 +113,9 @@ lapses when it passes the third. A real answer would be byte-compiling under
 the oldest supported Emacs; this is the cheap version.
 
 Worth saying what they do not cover, since a green run is easy to over-read.
-They check behaviour against generated input and stated intent. They say
-nothing about speed beyond the shape `timing.py` and `memory.py` hold,
-nothing about signals or temporary files, and
-nothing about a claim no reference implementation shares: a leap second
-written back as `:60` is something Python simply refuses to read, so no
-comparison here can judge it. Those live in `tests/cli.rs`, where they are
-pinned case by case.
+They check behaviour against generated input and stated intent. They say nothing
+about speed beyond the shape `timing.py` and `memory.py` hold, nothing about
+signals or temporary files, and nothing about a claim no reference
+implementation shares: a leap second written back as `:60` is something Python
+simply refuses to read, so no comparison here can judge it. Those live in
+`tests/cli.rs`, where they are pinned case by case.

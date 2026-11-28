@@ -29,7 +29,8 @@ instead of a name (e.g. TZ=EST5EDT,M3.2.0,M11.1.0). Rules that
 will not parse are refused, as an unknown name is. On Unix, a
 TZ holding the path of a zone file (e.g.
 TZ=:/usr/share/zoneinfo/Europe/Oslo) is read from that file, and
-a file that holds no zone is refused; on Windows the system's
+a file that holds no zone is refused, as is one over 1 MiB, far
+more than any zone file needs; on Windows the system's
 configured zone is used instead. An empty TZ, or one holding
 only ':', means UTC.
 
