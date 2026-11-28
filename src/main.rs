@@ -313,7 +313,7 @@ pub(crate) fn reader_writer(args: ArgumentFlags) -> Result<(), Box<dyn Error>> {
             Box::new(file)
         },
     };
-    let (input, lines) = count_lines(end_in_newline(reject_utf16(input)?, &args));
+    let (input, lines) = count_lines(end_in_newline(reject_utf16(input)?, &args), args.read_as_comment);
     let reader = reader_builder.from_reader(input);
     if args.peek {
         answer(peek_stream(reader, &args)?.as_bytes());
@@ -355,7 +355,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
     // Where a record is, as the fill log and the out-of-bound message give
     // it: the physical line it starts on, and its number among the records.
     let at = |position: Option<&csv::Position>| {
-        (lines.line_of(position, args.read_as_comment), position.map_or(0, csv::Position::record))
+        (lines.line_of(position), position.map_or(0, csv::Position::record))
     };
 
     // The width --flexible=fix pads out to. Streaming with flat memory means
@@ -375,7 +375,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
         // Written whether or not the selection takes it, as a full run
         // writes it, and asked about only for what the run reports.
         if let Some(walk) = walk.as_mut() {
-            let (first, last) = lines.span_of(headers.position(), reader.position(), args.read_as_comment);
+            let (first, last) = lines.span_of(headers.position(), reader.position());
             if !headers.is_empty() {
                 walk.takes(first, last);
             }
@@ -421,6 +421,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
                 writer.write_record(&new_headers)?;
             }
         }
+        lines.forget_before(reader.position());
     }
 
     // Reuses one StringRecord buffer across every row instead of the
@@ -438,6 +439,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
         while reader.read_record(&mut record).map_err(explain_unequal_lengths)? {
             convert_row(&mut record, args, lines, writer, &mut fill_width, fill_log.as_deref_mut(),
                         &mut previous_stamp, &mut tally)?;
+            lines.forget_before(reader.position());
         }
         return Ok(tally);
     };
@@ -450,7 +452,7 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
             Ok(_) => record.position(),
             Err(error) => error.position(),
         }.cloned();
-        let (first, last) = lines.span_of(position.as_ref(), reader.position(), args.read_as_comment);
+        let (first, last) = lines.span_of(position.as_ref(), reader.position());
         done = walk.is_done_after(last);
         if walk.takes(first, last) {
             read.map_err(explain_unequal_lengths)?;
@@ -458,8 +460,8 @@ pub(crate) fn process_stream<R: std::io::Read, W: std::io::Write>(
                         &mut previous_stamp, &mut tally)?;
         } else {
             previous_stamp = pass_over(read, &record, &mut fill_width, args, previous_stamp)?;
-            lines.forget_before(position.as_ref());
         }
+        lines.forget_before(reader.position());
     }
 
     if let Some(summary) = walk.summary() {
@@ -485,7 +487,7 @@ fn convert_row<W: std::io::Write>(
     tally: &mut Tally,
 ) -> Result<(), Box<dyn Error>> {
     let at = |position: Option<&csv::Position>| {
-        (lines.line_of(position, args.read_as_comment), position.map_or(0, csv::Position::record))
+        (lines.line_of(position), position.map_or(0, csv::Position::record))
     };
     // Padded before the action runs, so a column index refers to the
     // rectangular row: an action pointed at a field this row was missing
@@ -493,7 +495,6 @@ fn convert_row<W: std::io::Write>(
     fit_to_width(record, width, args.fill_mode, fill_log, &at)?;
     let (edit, next_stamp) = plan_row_edit(record, args, *previous)
         .map_err(|error| locate_out_of_bound(error, record, Some(at(record.position()))))?;
-    lines.forget_before(record.position());
     tally.record(&edit);
     // Must be built per row: it borrows `record`, which the next
     // read_record() overwrites, so it cannot be hoisted out of the loop.

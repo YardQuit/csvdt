@@ -8,6 +8,9 @@
 - A carriage return on its own ends a line, as it ends a record, so
   `--lines`, the fill log and messages number the lines of a file with
   classic Mac line endings as an editor does. CRLF is still one line end.
+- Memory no longer grows with blank lines, comment lines or the lines of
+  one quoted field: the line count keeps only what the record being read
+  needs. Ten million blank lines took 160 MB.
 
 ## 1.2.0
 

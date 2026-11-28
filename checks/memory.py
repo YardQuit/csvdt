@@ -1,6 +1,7 @@
 """What a run costs in memory, against what KNOWN LIMITS promises.
 
-Two claims, and they are of different kinds. That memory grows with the
+Two claims, and they are of different kinds, and a third that follows from
+the first. That memory grows with the
 widest record and not with the file is a property of the design: break it
 and a large file stops working on a small machine, quietly, in the field.
 That one enormous field costs about twice its own size is a measured figure,
@@ -12,6 +13,11 @@ regression worth catching, and it is the same answer on any machine. The
 multiplier is allowed a wide band, because it depends on an allocator and a
 page size, and a check that fails on somebody's laptop for being right is
 worse than no check.
+
+The third is the first again for what is not a record. Lines the reader
+passes over on its way to the next record, blank lines, comment lines and
+the lines inside one quoted field, are counted so a record can be given its
+line, and the count must not keep anything for each of them.
 
 Fixtures are written to disk rather than held here and piped in. Measuring a
 child's peak by fork and wait4 while the parent holds the fixture in memory
@@ -68,6 +74,15 @@ def field_file(directory, mb):
                            *[b"z" * MIB] * mb, b'",1\n')
 
 
+def passed_lines_file(directory, kind, n):
+    """A record, N lines of KIND for the reader to pass over, and a record."""
+    line = {"blank": b"\n", "comment": b"# c\n", "quoted": b"x\n"}[kind]
+    opened, closed = (b'"', b'"') if kind == "quoted" else (b"", b"")
+    block = 100_000
+    return harness.written(directory, f"{kind}-{n}.csv", b"a\n", opened,
+                           *[line * block] * (n // block), closed, b"\nb\n")
+
+
 def main():
     findings = []
     if not sys.platform.startswith("linux"):
@@ -105,6 +120,18 @@ def main():
                      f"{marginal:.2f}x the field, and the help says about "
                      f"twice; 8 MB {eight/1024:.1f} MiB, "
                      f"32 MB {thirty_two/1024:.1f} MiB"))
+
+        # 3. Lines passed over keep nothing each. Three million more of
+        # them cost 48 MB and more if they did; buffers are a few MiB.
+        for kind, args in (("blank", []), ("comment", ["--comment", "#"]),
+                           ("quoted", [])):
+            small = peak_kib(args, passed_lines_file(directory, kind, 1_000_000))
+            large = peak_kib(args, passed_lines_file(directory, kind, 4_000_000))
+            if small is not None and large is not None and (large - small) / 1024.0 > 8:
+                findings.append(
+                    ("MEMORY GROWS WITH THE LINES PASSED OVER",
+                     f"1M {kind} lines {small/1024:.1f} MiB, 4M "
+                     f"{large/1024:.1f} MiB"))
 
     print(f"memory: {len(findings)} findings")
     for kind, detail in findings:

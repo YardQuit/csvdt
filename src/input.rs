@@ -4,8 +4,9 @@ use std::error::Error;
 use crate::platform;
 use crate::cli::*;
 
-/// Where each physical line of the input starts, kept for the records not yet
-/// written, so a record can be given the line it starts on.
+/// Where each physical line of the input starts, kept for the record being
+/// read and the ones not yet written, so a record can be given the line it
+/// starts on.
 ///
 /// The CSV reader stamps a record with the position where it began reading
 /// it, which is before any blank lines and comment lines it skipped on the
@@ -13,13 +14,30 @@ use crate::cli::*;
 /// record. Counting here, as the bytes pass, gives the line an editor jumps
 /// to. A line ends at a '\n', at a CRLF and at a '\r' on its own, as an
 /// editor counts them, so a CRLF file counts the same as an LF one.
+///
+/// What is kept follows what is in flight rather than the size of the
+/// input: the lines a record is read from, up to the first that is not
+/// skipped, and the lines of the last two reads, where the record being read
+/// ends. A run of a million blank lines, or a quoted field holding a million
+/// newlines, keeps a few entries for them, each with its line number.
 #[derive(Debug)]
 pub(crate) struct LineStarts {
-    /// The offset of each line start still kept, with the line's first byte,
-    /// which says whether the reader skips the line.
-    starts: Vec<(u64, u8)>,
-    /// The number of the first line kept, counting from 1.
-    first_line: u64,
+    /// Each line start kept, in order: its offset, its line number counting
+    /// from 1, and its first byte, which says whether the reader skips it.
+    starts: Vec<LineStart>,
+    /// The comment character the reader skips lines beginning with.
+    comment: Option<u8>,
+    /// Where the next record will be read from. No line before the one
+    /// holding it is asked about again.
+    next_record: u64,
+    /// Where the last two reads that brought bytes began, the later second.
+    recent_reads: [u64; 2],
+    /// How many line starts may gather before the ones no longer needed are
+    /// let go: twice what was kept the last time, and never fewer than
+    /// [`KEPT_LINE_STARTS`].
+    let_go_at: usize,
+    /// The number the next line to start will have.
+    next_line: u64,
     /// How many bytes have passed.
     offset: u64,
     /// Whether the next byte to pass starts a line.
@@ -29,56 +47,124 @@ pub(crate) struct LineStarts {
     after_cr: bool,
 }
 
-impl Default for LineStarts {
-    fn default() -> Self {
-        LineStarts {
-            starts: Vec::new(),
-            first_line: 1,
-            offset: 0,
-            at_line_start: true,
-            after_cr: false,
+/// One line start kept in [`LineStarts`].
+#[derive(Debug, Clone, Copy)]
+struct LineStart {
+    /// Where the line starts, in bytes from the start of the input.
+    offset: u64,
+    /// The line's number, counting from 1.
+    line: u64,
+    /// The line's first byte.
+    first: u8,
+}
+
+/// The fewest line starts gathered before the ones no longer needed are let
+/// go.
+const KEPT_LINE_STARTS: usize = 1 << 14;
+
+impl LineStarts {
+    /// Whether the reader skips a line that begins with FIRST: a blank line,
+    /// or a comment line when a comment character is set.
+    fn skips(&self, first: u8) -> bool {
+        first == b'\n' || first == b'\r' || self.comment == Some(first)
+    }
+
+    /// The index of the line start kept for the line holding the byte at
+    /// offset AT, or None where AT is before every line kept.
+    fn holding(&self, at: u64) -> Option<usize> {
+        self.starts.partition_point(|start| start.offset <= at).checked_sub(1)
+    }
+
+    /// Lets go of the line starts nothing can ask about again. Kept are the
+    /// line holding the start of the next record and the one after it, the
+    /// first line after the one holding it that is not skipped, which is
+    /// where that record starts when it is not the holding line itself, and
+    /// the lines of the last two reads, which hold where the record being
+    /// read ends. Linear in what is kept, and done only once
+    /// that has doubled, so a line costs a constant.
+    fn let_go(&mut self) {
+        let from = self.holding(self.next_record).unwrap_or(0);
+        let recent = self.holding(self.recent_reads[0]).unwrap_or(0);
+        let mut found_record = false;
+        let mut index = 0;
+        let mut kept = 0;
+        while index < self.starts.len() {
+            let start = self.starts[index];
+            let keep = if index < from {
+                false
+            } else if index <= from + 1 || index >= recent {
+                true
+            } else {
+                !found_record && !self.skips(start.first)
+            };
+            // Not the holding line itself: after a CRLF the next record is
+            // read from the '\n', the last byte of the line before its own.
+            found_record |= index > from && !self.skips(start.first);
+            if keep {
+                self.starts[kept] = start;
+                kept += 1;
+            }
+            index += 1;
         }
+        self.starts.truncate(kept);
+        self.let_go_at = KEPT_LINE_STARTS.max(2 * kept);
     }
 }
 
 /// The line starts of one input, shared between the reader that counts them
 /// and the run that asks.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct Lines(std::rc::Rc<std::cell::RefCell<LineStarts>>);
 
 impl Lines {
+    /// A count of no lines yet, for an input where lines beginning with
+    /// COMMENT are skipped.
+    pub(crate) fn new(comment: Option<char>) -> Self {
+        Lines(std::rc::Rc::new(std::cell::RefCell::new(LineStarts {
+            starts: Vec::new(),
+            comment: comment.map(|character| character as u8),
+            next_record: 0,
+            recent_reads: [0; 2],
+            let_go_at: KEPT_LINE_STARTS,
+            next_line: 1,
+            offset: 0,
+            at_line_start: true,
+            after_cr: false,
+        })))
+    }
+
     /// The line the record read from POSITION starts on: the line holding
-    /// the position, moved past the blank lines, and the lines that begin
-    /// with COMMENT, that the reader skipped there.
-    pub(crate) fn line_of(&self, position: Option<&csv::Position>, comment: Option<char>) -> u64 {
+    /// the position, moved past the blank lines, and the comment lines, that
+    /// the reader skipped there. POSITION must be where the next record is
+    /// read from, as last given to [`Lines::forget_before`], or, before any
+    /// was, the start of the input.
+    pub(crate) fn line_of(&self, position: Option<&csv::Position>) -> u64 {
         let starts = self.0.borrow();
-        let Some(position) = position else { return starts.first_line };
+        let Some(position) = position else { return starts.starts.first().map_or(1, |start| start.line) };
         let at = position.byte();
-        let after = starts.starts.partition_point(|&(offset, _)| offset <= at);
-        let Some(mut index) = after.checked_sub(1) else { return position.line() };
-        let skipped = |byte: u8| byte == b'\n' || byte == b'\r' || comment.is_some_and(|c| c as u8 == byte);
+        let Some(mut index) = starts.holding(at) else { return position.line() };
+        let kept = &starts.starts;
         // A record ended by CRLF ends at the '\r', so the next one is read
         // from the '\n', the last byte of the line, and starts on the line
         // after it.
-        let mut at_line_start = starts.starts[index].0 == at;
-        if starts.starts.get(index + 1).is_some_and(|&(offset, _)| offset == at + 1) {
+        let mut at_line_start = kept[index].offset == at;
+        if kept.get(index + 1).is_some_and(|start| start.offset == at + 1) {
             index += 1;
             at_line_start = true;
         }
         if at_line_start {
-            while index + 1 < starts.starts.len() && skipped(starts.starts[index].1) {
+            while index + 1 < kept.len() && starts.skips(kept[index].first) {
                 index += 1;
             }
         }
-        starts.first_line + index as u64
+        kept[index].line
     }
 
-    /// The line holding the byte at offset AT, which must not lie before the
-    /// line starts already let go of.
+    /// The line holding the byte at offset AT, which must lie in the record
+    /// just read.
     pub(crate) fn line_holding(&self, at: u64) -> u64 {
         let starts = self.0.borrow();
-        let after = starts.starts.partition_point(|&(offset, _)| offset <= at);
-        starts.first_line + after.saturating_sub(1) as u64
+        starts.holding(at).map_or(1, |index| starts.starts[index].line)
     }
 
     /// The lines a record runs over, first and last: the line it starts on,
@@ -86,26 +172,22 @@ impl Lines {
     /// and the line holding its last byte, the one before END, where the
     /// reader stopped. The record's terminator is on its last line, a CRLF's
     /// '\r' included.
-    pub(crate) fn span_of(&self, position: Option<&csv::Position>, end: &csv::Position, comment: Option<char>)
-        -> (u64, u64) {
-        let first = self.line_of(position, comment);
+    pub(crate) fn span_of(&self, position: Option<&csv::Position>, end: &csv::Position) -> (u64, u64) {
+        let first = self.line_of(position);
         (first, self.line_holding(end.byte().saturating_sub(1)).max(first))
     }
 
-    /// Lets go of the line starts before the line holding POSITION, which
-    /// no record still to come can start on. Done in batches, once enough
-    /// have gathered, so a row costs a comparison rather than a removal.
-    pub(crate) fn forget_before(&self, position: Option<&csv::Position>) {
-        const BATCH: usize = 4096;
-        let Some(position) = position else { return };
-        let mut starts = self.0.borrow_mut();
-        if starts.starts.len() < BATCH {
-            return;
-        }
-        let holding = starts.starts.partition_point(|&(offset, _)| offset <= position.byte());
-        let done = holding.saturating_sub(1);
-        starts.starts.drain(..done);
-        starts.first_line += done as u64;
+    /// How many line starts are kept.
+    #[cfg(test)]
+    pub(crate) fn kept(&self) -> usize {
+        self.0.borrow().starts.len()
+    }
+
+    /// Says that the next record is read from NEXT, where the reader now
+    /// stands, so the lines before the one holding it can be let go. They
+    /// are let go as more lines come in, so a row costs a store.
+    pub(crate) fn forget_before(&self, next: &csv::Position) {
+        self.0.borrow_mut().next_record = next.byte();
     }
 }
 
@@ -119,9 +201,10 @@ pub(crate) struct CountLines<R> {
     lines: Lines,
 }
 
-/// Wraps INPUT so its line starts are noted, and returns the Lines to ask.
-pub(crate) fn count_lines<R: std::io::Read>(input: R) -> (CountLines<R>, Lines) {
-    let lines = Lines::default();
+/// Wraps INPUT, where lines beginning with COMMENT are skipped, so its line
+/// starts are noted, and returns the Lines to ask.
+pub(crate) fn count_lines<R: std::io::Read>(input: R, comment: Option<char>) -> (CountLines<R>, Lines) {
+    let lines = Lines::new(comment);
     (CountLines { input, lines: lines.clone() }, lines)
 }
 
@@ -130,6 +213,9 @@ impl<R: std::io::Read> std::io::Read for CountLines<R> {
         let count = self.input.read(buffer)?;
         let bytes = &buffer[..count];
         let mut lines = self.lines.0.borrow_mut();
+        if count > 0 {
+            lines.recent_reads = [lines.recent_reads[1], lines.offset];
+        }
         let mut at = 0;
         if lines.after_cr && count > 0 {
             lines.after_cr = false;
@@ -138,8 +224,9 @@ impl<R: std::io::Read> std::io::Read for CountLines<R> {
         }
         while at < bytes.len() {
             if lines.at_line_start {
-                let offset = lines.offset + at as u64;
-                lines.starts.push((offset, bytes[at]));
+                let start = LineStart { offset: lines.offset + at as u64, line: lines.next_line, first: bytes[at] };
+                lines.starts.push(start);
+                lines.next_line += 1;
                 lines.at_line_start = false;
             }
             let Some(found) = find_line_end(&bytes[at..]) else { break };
@@ -162,9 +249,12 @@ impl<R: std::io::Read> std::io::Read for CountLines<R> {
         // whether the first line is skipped is a question about the byte after it.
         if lines.offset == 0 && bytes.starts_with(BYTE_ORDER_MARK) {
             let after = bytes.get(BYTE_ORDER_MARK.len()).copied().unwrap_or(b'\n');
-            lines.starts[0].1 = after;
+            lines.starts[0].first = after;
         }
         lines.offset += count as u64;
+        if lines.starts.len() >= lines.let_go_at {
+            lines.let_go();
+        }
         Ok(count)
     }
 }

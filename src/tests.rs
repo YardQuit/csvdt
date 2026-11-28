@@ -1330,7 +1330,7 @@ fn a_header_wider_than_the_widest_count_gets_the_widest_message() {
     let mut writer = csv::Writer::from_writer(Vec::new());
     // match rather than expect_err, which would ask Tally to be Debug
     // for the sake of a test alone.
-    let error = match process_stream(reader, &Lines::default(), &mut writer, &args, Some(2), None) {
+    let error = match process_stream(reader, &Lines::new(None), &mut writer, &args, Some(2), None) {
         Err(error) => error.to_string(),
         Ok(_) => panic!("a header wider than the count means the input changed"),
     };
@@ -1349,7 +1349,7 @@ fn a_header_wider_than_the_widest_count_gets_the_widest_message() {
         .flexible(true)
         .from_reader(&b"a,b\n1,2,3\n"[..]);
     let mut writer = csv::Writer::from_writer(Vec::new());
-    process_stream(reader, &Lines::default(), &mut writer, &args, Some(3), None).unwrap();
+    process_stream(reader, &Lines::new(None), &mut writer, &args, Some(3), None).unwrap();
     let written = String::from_utf8(writer.into_inner().unwrap()).unwrap();
     assert_eq!(written, "a,b,\n1,2,3\n");
 }
@@ -1752,7 +1752,7 @@ static COUNTING: CountingAllocator = CountingAllocator;
 /// The allocations process_stream makes over ROWS rows of twelve fields.
 fn allocations_over(rows: usize, args: &ArgumentFlags) -> u64 {
     let input = "1,2,3,4,5,6,7,8,9,10,11,12\n".repeat(rows);
-    let (counted, lines) = count_lines(input.as_bytes());
+    let (counted, lines) = count_lines(input.as_bytes(), None);
     let reader = configure_reader(args).from_reader(counted);
     let mut writer = csv::Writer::from_writer(std::io::sink());
     let before = ALLOCATIONS.with(std::cell::Cell::get);
@@ -1838,7 +1838,7 @@ fn rows_reach_a_terminal_one_at_a_time() {
         let writes = std::rc::Rc::new(std::cell::Cell::new(0));
         let reader = configure_reader(&args).from_reader("1\n2\n3\n".as_bytes());
         let mut writer = csv::Writer::from_writer(CountedWrites(writes.clone()));
-        process_stream(reader, &Lines::default(), &mut writer, &args, None, None).unwrap();
+        process_stream(reader, &Lines::new(None), &mut writer, &args, None, None).unwrap();
         assert_eq!(writes.get(), expected, "flush_each_record={flush_each_record}");
     }
 }
@@ -1868,7 +1868,7 @@ fn find_line_end_finds_the_first_line_end_anywhere() {
 /// is on, from 1.
 fn lines_counted(bytes: &[u8], size: usize) -> Vec<u64> {
     use std::io::Read;
-    let (mut counter, lines) = count_lines(bytes);
+    let (mut counter, lines) = count_lines(bytes, None);
     let mut buffer = vec![0; size];
     while counter.read(&mut buffer).unwrap() > 0 {}
     (0..bytes.len() as u64).map(|at| lines.line_holding(at)).collect()
@@ -1883,6 +1883,63 @@ fn a_lone_carriage_return_ends_a_line_and_crlf_ends_one() {
     for size in 1..=bytes.len() {
         assert_eq!(lines_counted(bytes, size), expected, "read {size} bytes at a time");
     }
+}
+
+/// A run over INPUT, with lines beginning with COMMENT skipped: the most
+/// line starts kept at any read, and the lines each record runs over.
+fn line_starts_kept_over(input: &str, comment: Option<char>) -> (usize, Vec<(u64, u64)>) {
+    /// A reader that notes, after each read, how many line starts are kept.
+    struct Watched<'a>(CountLines<&'a [u8]>, Lines, std::rc::Rc<std::cell::Cell<usize>>);
+    impl std::io::Read for Watched<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = self.0.read(buffer)?;
+            self.2.set(self.2.get().max(self.1.kept()));
+            Ok(count)
+        }
+    }
+    let (counted, lines) = count_lines(input.as_bytes(), comment);
+    let most = std::rc::Rc::new(std::cell::Cell::new(0));
+    let args = ArgumentFlags { read_as_comment: comment, ..default_args() };
+    let mut reader = configure_reader(&args).from_reader(Watched(counted, lines.clone(), most.clone()));
+    let mut record = csv::StringRecord::new();
+    let mut spans = Vec::new();
+    while reader.read_record(&mut record).unwrap() {
+        spans.push(lines.span_of(record.position(), reader.position()));
+        lines.forget_before(reader.position());
+    }
+    (most.get(), spans)
+}
+
+/// The line starts kept follow what is in flight, not the size of the
+/// input: a run of blank lines, of comment lines, or of lines inside one
+/// quoted field keeps no more for four times as many, and every record is
+/// still given its lines.
+#[test]
+fn line_starts_kept_do_not_grow_with_the_lines_passed() {
+    for (name, opened, line, closed, comment) in [
+        ("blank lines", "", "\n", "", None),
+        ("blank CRLF lines", "", "\r\n", "", None),
+        ("comment lines", "", "# c\n", "", Some('#')),
+        ("a quoted field", "\"", "x\n", "\"\n", None),
+    ] {
+        let input = |n: usize| format!("a\n{opened}{}{closed}b\n", line.repeat(n));
+        let (small, small_spans) = line_starts_kept_over(&input(100_000), comment);
+        let (large, large_spans) = line_starts_kept_over(&input(400_000), comment);
+        assert!(large <= small + 64, "{name}: {small} kept for 100k lines, {large} for 400k");
+        assert!(large < 40_000, "{name}: {large} kept");
+        let expected = |n: u64| match opened {
+            "" => vec![(1, 1), (n + 2, n + 2)],
+            _ => vec![(1, 1), (2, n + 2), (n + 3, n + 3)],
+        };
+        assert_eq!(small_spans, expected(100_000), "{name}");
+        assert_eq!(large_spans, expected(400_000), "{name}");
+    }
+    // After a CRLF the next record is read from the '\n' ending the line
+    // before it, and the record found past the blank lines is kept however
+    // many lines it runs over.
+    let crlf = |n: usize| format!("a\r\n{}\"{}\"\r\nb\r\n", "\r\n".repeat(n), "x\r\n".repeat(n));
+    let (_, spans) = line_starts_kept_over(&crlf(100_000), None);
+    assert_eq!(spans, [(1, 1), (100_002, 200_002), (200_003, 200_003)]);
 }
 
 // ---- --lines -------------------------------------------------------------------
